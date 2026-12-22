@@ -37,6 +37,7 @@ HOT int64_t hot_int_modulo(int64_t p_a, int64_t p_b) { return gdnc::int_mod(p_a,
 
 // Untyped values: stores, conversions and tests.
 HOT void hot_assign_variant(Variant &r_target, const Variant &p_value) { gdnc::assign(r_target, p_value); }
+HOT void hot_assign_member(Variant &r_target, const Variant &p_member) { gdnc::assign(r_target, gdnc::source_variable(p_member)); }
 HOT void hot_assign_int(Variant &r_target, int64_t p_value) { gdnc::assign(r_target, p_value); }
 HOT void hot_assign_float(Variant &r_target, double p_value) { gdnc::assign(r_target, p_value); }
 HOT void hot_clear(Variant &r_target) { gdnc::clear(r_target); }

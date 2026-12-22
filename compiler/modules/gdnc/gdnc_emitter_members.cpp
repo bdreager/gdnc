@@ -196,7 +196,11 @@ bool ScriptEmitter::emit_compiled_member(const IROp &p_op, bool p_set) {
 	const String field = member_field(vformat("static_cast<gdnc_script_%d::Instance *>(%s)", project.ids[declared], object_self), *member);
 	if (p_set) {
 		// gdnc::assign() takes a plain value as it is (no godot-cpp Variant to make and destroy).
-		line(member_kind == Kind::VARIANT ? vformat("gdnc::assign(%s, %s);", field, read(value)) : vformat("%s = %s;", field, read(value)));
+		// A member of `self` in the interpreter's order (copied_member()),
+		// where a variable of the function holds the object the field is in:
+		// any other the old value's release might free.
+		const bool clears_first = value.mode == Address::MEMBER && member->type.kind != GDScriptDataType::BUILTIN && (base.mode == Address::LOCAL_VARIABLE || base.mode == Address::FUNCTION_PARAMETER);
+		line(member_kind == Kind::VARIANT ? vformat("gdnc::assign(%s, %s);", field, clears_first ? vformat("gdnc::source_variable(%s)", read(value)) : read(value)) : vformat("%s = %s;", field, read(value)));
 	} else if (lending) {
 		if (nil_temporaries.has(value.slot)) {
 			line(vformat("%s = &%s;", lent, field));

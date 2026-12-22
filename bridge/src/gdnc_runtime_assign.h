@@ -548,6 +548,38 @@ inline void assign(godot::Variant &r_target, const Constant<T> &p_value) {
 	assign(r_target, p_value.variant);
 }
 
+// A variable as the source of an assign(), copied where it is, as
+// OPCODE_ASSIGN copies it (Variant::operator=()): over a value of another
+// type, the old value is released before the variable is read, so the target
+// gets what a predelete run by that release left in it. Only for a variable
+// that release cannot free (ScriptEmitter::copied_member()): assign() of
+// anything else reads its value first.
+template <typename T>
+struct SourceVariable {
+	const T &value;
+};
+template <typename T>
+inline SourceVariable<T> source_variable(const T &p_value) {
+	return SourceVariable<T>{ p_value };
+}
+void assign_variable(godot::Variant &r_target, const godot::Variant &p_value);
+template <typename T>
+inline void assign(godot::Variant &r_target, const SourceVariable<T> &p_source) {
+	if constexpr (std::is_same_v<T, godot::Variant>) {
+		if (is_trivial(type_of(r_target)) && is_trivial(type_of(p_source.value))) {
+			std::memcpy(r_target._native_ptr(), p_source.value._native_ptr(), sizeof(godot::Variant));
+			return;
+		}
+		assign_variable(r_target, p_source.value);
+	} else {
+		const godot::Variant::Type type = type_of(r_target);
+		if (type != godot::internal::VariantInternalType<T>::type && !is_trivial(type)) {
+			release_counted(r_target);
+		}
+		assign(r_target, p_source.value);
+	}
+}
+
 // Variant::can_convert_strict() for the type `p_value` holds, without an
 // engine call when it already holds `p_type` (the usual case: a value
 // stored in a variable or parameter of its own type).
@@ -591,12 +623,15 @@ inline void assign(godot::Variant &r_target, const Conversion &p_conversion) {
 }
 // assign() into a variable whose type always holds reference counts (an
 // object, a String, an Array...): a Variant value goes straight to
-// assign_counted(), past an inline test that would fail and, in a loop,
-// keep its type mask in a register; anything else is assign()'s.
+// assign_counted() (a SourceVariable to assign_variable()), past an inline
+// test that would fail and, in a loop, keep its type mask in a register;
+// anything else is assign()'s.
 template <typename V>
 inline void assign_to_counted(godot::Variant &r_target, V &&p_value) {
 	if constexpr (std::is_lvalue_reference_v<V> && std::is_same_v<std::decay_t<V>, godot::Variant>) {
 		assign_counted(r_target, p_value);
+	} else if constexpr (std::is_same_v<std::decay_t<V>, SourceVariable<godot::Variant>>) {
+		assign_variable(r_target, p_value.value);
 	} else {
 		assign(r_target, std::forward<V>(p_value));
 	}

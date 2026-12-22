@@ -1080,6 +1080,15 @@ bool ScriptEmitter::typed_container_check(const String &p_value, const GDScriptD
 bool ScriptEmitter::emit_assign_with_conversion(const IROp &p_op) {
 	const IRAddress &target = address(p_op, "target");
 	const IRAddress &source = address(p_op, "source");
+	const String member = copied_member(target, source);
+	if (!member.is_empty() && target.type.kind != GDScriptDataType::VARIANT) {
+		// ASSIGN_TYPED_NATIVE/SCRIPT: checked, then copied as OPCODE_ASSIGN does.
+		if (!emit_object_check(read(source), target.type)) {
+			return false;
+		}
+		line(store(target, member));
+		return true;
+	}
 	return store_converted(target, read(source), kind_of(source.type), cleared_next(source) && kind_of(target.type) == Kind::VARIANT);
 }
 

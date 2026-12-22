@@ -747,6 +747,25 @@ L1:
 L1:
 	b	gdnc::assign_counted(godot::Variant&, godot::Variant const&)@BRANCH26
 
+== hot_assign_member (16 instructions)
+	mov	w8, #0xf7ef
+	movk	w8, #0x90, lsl #16
+	ldr	w9, [x0]
+	mov	w10, #0x1
+	lsl	x9, x10, x9
+	tst	x9, x8
+	b.eq	L1
+	ldr	w9, [x1]
+	lsr	x8, x8, x9
+	tbz	w8, #0x0, L1
+	ldr	q0, [x1]
+	ldr	x8, [x1, #0x10]
+	str	x8, [x0, #0x10]
+	str	q0, [x0]
+	ret
+L1:
+	b	gdnc::assign_variable(godot::Variant&, godot::Variant const&)@BRANCH26
+
 == hot_assign_int (20 instructions)
 	stp	x20, x19, [sp, #-0x20]!
 	stp	x29, x30, [sp, #0x10]

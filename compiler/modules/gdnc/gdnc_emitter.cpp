@@ -832,6 +832,10 @@ bool ScriptEmitter::emit_assign(const IROp &p_op) {
 		line(vformat("gdnc::release(%s);", write(source)));
 		return true;
 	}
+	if (const String member = copied_member(target, source); !member.is_empty()) {
+		line(store(target, member));
+		return true;
+	}
 	const String value = read(source);
 	const String moved = move ? vformat("std::move(%s)", value) : value;
 	if (is_typed_container(target.type)) {

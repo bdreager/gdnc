@@ -1190,6 +1190,19 @@ String ScriptEmitter::write(const IRAddress &p_address) {
 	}
 }
 
+// The member `p_source` as the source of a plain copy into `p_target`, in the
+// interpreter's order (gdnc::source_variable()): code the target's old value
+// runs when it is released can change a member, and nothing else a copy
+// reads. Empty where the order makes no difference (a target typed with a
+// builtin type always holds that type) or `p_source` is not a member. The
+// release cannot drop the last reference to `self`: its function holds one.
+String ScriptEmitter::copied_member(const IRAddress &p_target, const IRAddress &p_source) {
+	if (p_source.mode != Address::MEMBER || !is_variant_variable(p_target) || p_target.type.kind == GDScriptDataType::BUILTIN) {
+		return String();
+	}
+	return vformat("gdnc::source_variable(%s)", read(p_source));
+}
+
 // Whether `p_address` is a variable stored as a Variant.
 bool ScriptEmitter::is_variant_variable(const IRAddress &p_address) {
 	switch (p_address.mode) {

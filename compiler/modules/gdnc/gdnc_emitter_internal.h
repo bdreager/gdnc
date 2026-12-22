@@ -400,6 +400,7 @@ class ScriptEmitter {
 	String read(const IRAddress &p_address);
 	String read_native(const IRAddress &p_address);
 	String write(const IRAddress &p_address);
+	String copied_member(const IRAddress &p_target, const IRAddress &p_source);
 	static bool is_variant_variable(const IRAddress &p_address);
 	// A Variant variable typed as an object, a String, an Array...: whatever
 	// it holds has reference counts (gdnc::assign_to_counted()).

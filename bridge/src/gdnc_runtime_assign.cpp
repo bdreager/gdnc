@@ -145,6 +145,14 @@ void assign_other(Variant &r_target, const Variant &p_value) {
 	gdextension_interface::variant_new_copy(copy.get()._native_ptr(), p_value._native_ptr());
 	assign(r_target, std::move(copy.get()));
 }
+
+void assign_variable(Variant &r_target, const Variant &p_value) {
+	const Variant::Type target_type = type_of(r_target);
+	if (target_type != type_of(p_value) && !is_trivial(target_type)) {
+		release(r_target);
+	}
+	assign_counted(r_target, p_value);
+}
 template <typename T>
 static bool construct_scalar_through_engine(Variant::Type p_type, const Variant &p_value, T &r_value, String &r_error) {
 	const Variant *args[] = { &p_value };
