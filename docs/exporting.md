@@ -128,7 +128,7 @@ does not set either value.
 Compiled code takes shortcuts: where it knows how this engine lays out an
 Array, a String or an object, it reads and writes that memory itself
 instead of asking the engine. Safe mode turns those shortcuts off, and the
-engine is asked every time. The game computes the same results and stays
+engine is asked instead. The game computes the same results and stays
 compiled, only slower. Use it to tell whether a crash or a wrong value
 comes from a shortcut, or to ship a game without them.
 
@@ -156,10 +156,9 @@ With `--verbose` the game prints the mode and what chose it, such as
 shortcut, which says `(safe mode)` where that is why it is off.
 
 **Off in safe mode:** reading and writing the engine's own data for
-Arrays, Dictionaries, packed arrays, Strings, StringNames and transforms;
-counting references; reading an object's ID, its script instance, its
-extension and its bindings; and making empty values and call results
-without the engine.
+Arrays, Dictionaries, packed arrays, Strings and StringNames; counting
+references; reading an object's ID, its script instance, its extension and
+its bindings; and making empty values and call results without the engine.
 
 **Not covered**, as compiled code is built on it: what a Variant holds in
 its own bytes. That is its type, then a number, a vector, a color, an
@@ -168,6 +167,11 @@ another's but not followed (as is the one pointer a StringName is). In both
 modes the game checks this layout when it starts, and if the engine's is
 another one, compiled scripts are disabled with an error. Calls to the
 engine's functions by pointer read none of its memory and stay on.
+
+The numbers of a Transform2D, Transform3D, Basis, AABB or Projection are not
+covered either. The engine keeps them outside the Variant. In safe mode the
+engine is asked where they are, each time, but compiled code still reads and
+writes them there itself.
 
 ## A clean export
 
