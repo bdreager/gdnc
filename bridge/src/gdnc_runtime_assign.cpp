@@ -138,7 +138,12 @@ void assign_other(Variant &r_target, const Variant &p_value) {
 		release(*reinterpret_cast<Variant *>(old));
 		return;
 	}
-	r_target = p_value;
+	// Copied before the old value is released, as above: godot-cpp's
+	// `r_target = p_value` releases it first, which may free what holds
+	// `p_value` (`node = node.next`) or run a predelete that changes it.
+	LocalVariant copy;
+	gdextension_interface::variant_new_copy(copy.get()._native_ptr(), p_value._native_ptr());
+	assign(r_target, std::move(copy.get()));
 }
 template <typename T>
 static bool construct_scalar_through_engine(Variant::Type p_type, const Variant &p_value, T &r_value, String &r_error) {

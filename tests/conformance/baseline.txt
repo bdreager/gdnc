@@ -107,6 +107,7 @@ PASS res://gdnc/addon_missing.gd
 PASS res://gdnc/array_in_integers.gd
 PASS res://gdnc/array_literals.gd
 PASS res://gdnc/array_size_reads.gd
+PASS res://gdnc/assign_bound_object.gd
 PASS res://gdnc/autoload_access.gd
 PASS res://gdnc/autoload_access_thread.gd
 PASS res://gdnc/await.gd
