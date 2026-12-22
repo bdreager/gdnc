@@ -123,6 +123,48 @@ $Label.text = "GDNC " + version if compiled else "GDScript"
 This reports the export option. **Run Compiled** runs from source and
 does not set either value.
 
+## Safe mode
+
+Compiled code takes shortcuts: where it knows how this engine lays out an
+Array, a String or an object, it reads and writes that memory itself
+instead of asking the engine. Safe mode turns those shortcuts off, and the
+engine is asked every time. The game computes the same results and stays
+compiled, only slower. Use it to tell whether a crash or a wrong value
+comes from a shortcut, or to ship a game without them.
+
+Two switches choose it, read once when the game starts. The first that is
+set decides, and with neither it is off:
+
+1. The environment variable `GDNC_SAFE_MODE`: `1` for on, `0` for off.
+   Anything else is ignored. The same export can be run both ways:
+   `GDNC_SAFE_MODE=1 ./game.x86_64`.
+2. The project setting `gdnc/safe_mode`, a boolean. Add it in the Project
+   Settings, or in `project.godot`; exports made after that carry it:
+
+   ```ini
+   [gdnc]
+
+   safe_mode=true
+   ```
+
+With `--verbose` the game prints the mode and what chose it, such as
+`GDNC: safe mode: on, from project setting`, then a line for each
+shortcut, which says `(safe mode)` where that is why it is off.
+
+**Off in safe mode:** reading and writing the engine's own data for
+Arrays, Dictionaries, packed arrays, Strings, StringNames and transforms;
+counting references; reading an object's ID, its script instance, its
+extension and its bindings; and making empty values and call results
+without the engine.
+
+**Not covered**, as compiled code is built on it: what a Variant holds in
+its own bytes. That is its type, then a number, a vector, a color, an
+object's ID and pointer, or the pointer to its data, which is compared with
+another's but not followed (as is the one pointer a StringName is). In both
+modes the game checks this layout when it starts, and if the engine's is
+another one, compiled scripts are disabled with an error. Calls to the
+engine's functions by pointer read none of its memory and stay on.
+
 ## A clean export
 
 Turning **Compile Scripts** off exports the scripts as GDScript, but Godot

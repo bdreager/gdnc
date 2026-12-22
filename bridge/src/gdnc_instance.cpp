@@ -848,10 +848,17 @@ void find_callback_layout(int32_t p_object_size) {
 	instance_lookup.bindings_offset = found;
 }
 
-// Called with the first instance created, just attached to `p_object`.
+// Called with the first instance created, just attached to `p_object`. In
+// safe mode nothing is looked for, and the engine answers every lookup.
 void find_lookup_layout(GDExtensionObjectPtr p_object, const void *p_script_instance, const void *p_info, const InstanceHead *p_instance) {
 	int expected = LAYOUT_UNKNOWN;
 	if (!lookup_layout.compare_exchange_strong(expected, LAYOUT_SEARCHING)) {
+		return;
+	}
+	if (safe_mode) {
+		lookup_layout.store(LAYOUT_ENGINE, std::memory_order_release);
+		UtilityFunctions::print_verbose("GDNC: native script instance lookup off (safe mode)");
+		UtilityFunctions::print_verbose("GDNC: native reference counting from 1 off (safe mode)");
 		return;
 	}
 	// Object's own fields end where RefCounted's count starts; an Object

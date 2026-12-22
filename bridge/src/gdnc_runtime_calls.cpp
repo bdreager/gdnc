@@ -14,6 +14,7 @@
 #include <godot_cpp/variant/typed_array.hpp>
 
 #include <climits>
+#include <cstddef>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -671,13 +672,29 @@ Variant rest_arguments(const Variant *const *p_args, GDExtensionInt p_argc, int 
 	return rest;
 }
 
+void construct_in_engine(Variant &r_target, Variant::Type p_type, GDExtensionPtrConstructor p_constructor, const GDExtensionConstTypePtr *p_args) {
+	// The largest of the types a Variant holds in its own bytes.
+	static_assert(sizeof(Callable) <= 16 && sizeof(Signal) <= 16 && sizeof(String) <= 16 && sizeof(StringName) <= 16 && sizeof(NodePath) <= 16 && sizeof(Array) <= 16 && sizeof(Dictionary) <= 16);
+	alignas(std::max_align_t) uint8_t value[16];
+	p_constructor(value, p_args);
+	LocalVariant built;
+	gdextension_interface::get_variant_from_type_constructor(GDExtensionVariantType(p_type))(built.get()._native_ptr(), value);
+	gdextension_interface::variant_get_ptr_destructor(GDExtensionVariantType(p_type))(value);
+	assign(r_target, std::move(built.get()));
+}
+
 // A Signal or Callable made by its builtin constructor from an object and a
 // name (constructor 2 of both, as godot-cpp's Signal(Object *, StringName)
 // calls it), built in `r_target`'s value, where a Variant holds either
-// (Variant(const Callable &)): no copy, no temporary to destroy.
+// (Variant(const Callable &)): no copy, no temporary to destroy; or as
+// construct_in_engine() where that is not known.
 static void object_and_name(GDExtensionPtrConstructor p_construct, Variant::Type p_type, GDExtensionObjectPtr p_object, const StringName &p_name, Variant &r_target) {
-	release(r_target);
 	const GDExtensionConstTypePtr args[] = { &p_object, p_name._native_ptr() };
+	if (!internal_inline_native) {
+		construct_in_engine(r_target, p_type, p_construct, args);
+		return;
+	}
+	release(r_target);
 	p_construct(reinterpret_cast<uint8_t *>(r_target._native_ptr()) + 8, args);
 	const int32_t type = p_type;
 	std::memcpy(r_target._native_ptr(), &type, sizeof(type));

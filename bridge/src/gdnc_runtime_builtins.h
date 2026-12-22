@@ -348,8 +348,15 @@ struct Constructed {
 // string_in() lays it out), built by the engine's pointer constructor
 // `p_constructor` inside a nil Variant, as CONSTRUCT_VALIDATED builds it in
 // its target, then swapped in, the target's old value released: no Variant
-// made from a godot-cpp value, and no destructor of one.
+// made from a godot-cpp value, and no destructor of one. Where a Variant is
+// not known to hold a T so (internal_inline_native), construct_in_engine():
+// built in storage of its own, which the engine copies into the Variant.
+[[gnu::cold]] void construct_in_engine(godot::Variant &r_target, godot::Variant::Type p_type, GDExtensionPtrConstructor p_constructor, const GDExtensionConstTypePtr *p_args);
 inline void construct_in(godot::Variant &r_target, godot::Variant::Type p_type, GDExtensionPtrConstructor p_constructor, const GDExtensionConstTypePtr *p_args) {
+	if (!internal_inline_native) [[unlikely]] {
+		construct_in_engine(r_target, p_type, p_constructor, p_args);
+		return;
+	}
 	LocalVariant built;
 	uint8_t *raw = reinterpret_cast<uint8_t *>(built.get()._native_ptr());
 	const int32_t type = p_type;

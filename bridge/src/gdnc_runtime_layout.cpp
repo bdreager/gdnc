@@ -460,6 +460,16 @@ static void find_empty_results() {
 	empty_result_native = *internal_pointer<Array>(results[0].get()) == array && *internal_pointer<Dictionary>(results[1].get()) == dictionary;
 }
 
+// destroy_variant[] through the engine for every type, which each native
+// count found then replaces for its own (check_shared_refcounts()).
+static void destroy_through_engine() {
+	for (GDExtensionInterfaceVariantDestroy &destroy : destroy_variant) {
+		destroy = gdextension_interface::variant_destroy;
+	}
+}
+
+bool safe_mode = false;
+
 bool check_variant_layout() {
 	// An int and a float, read back through the engine's own accessors.
 	const int64_t number = INT64_C(0x123456789abcdef);
@@ -480,6 +490,12 @@ bool check_variant_layout() {
 	const Variant counted_value = counted;
 	if (validated_object(object) != Engine::get_singleton()->_owner || held_object(counted_value) != counted->_owner || validated_object(counted_value) != counted->_owner) {
 		return false;
+	}
+	if (safe_mode) {
+		// Every result below keeps the value it starts with, which leaves its
+		// path to the engine; so does instance_lookup (find_lookup_layout()).
+		destroy_through_engine();
+		return true;
 	}
 	find_refcount_offset();
 	find_object_id_offset();
@@ -548,9 +564,7 @@ static int32_t find_string_refcount() {
 // type, after PackedArrayRefBase's vtable pointer) and Strings'
 // (string_refcount_offset).
 static void check_shared_refcounts() {
-	for (GDExtensionInterfaceVariantDestroy &destroy : destroy_variant) {
-		destroy = gdextension_interface::variant_destroy;
-	}
+	destroy_through_engine();
 	const Variant name = StringName("GDNC reference count check");
 	const Variant path = NodePath("gdnc/reference/count");
 	name_refcount_native = held_pointer(name) != nullptr && held_pointer(path) != nullptr && follows_copies(name) && follows_copies(path);

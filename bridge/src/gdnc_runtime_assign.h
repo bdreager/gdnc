@@ -6,26 +6,17 @@
 
 namespace gdnc {
 
-// Whether this engine's Variant has the layout these helpers assume.
+// Safe mode (docs/exporting.md): the engine's memory beyond a Variant's own
+// type and simple value is left to the engine. Set before
+// check_variant_layout(), and never after.
+[[gnu::visibility("hidden")]] extern bool safe_mode;
+// Whether this engine's Variant has the layout these helpers assume. Then
+// finds what else can be read natively, or in safe mode leaves all of it off.
 bool check_variant_layout();
 
 // `r_target = Variant()`.
 inline void clear(godot::Variant &r_target) {
 	release(r_target);
-}
-
-// The String `r_target` holds, for an engine operator to write its result
-// into (as OPERATOR_VALIDATED writes into its target's String after
-// VariantTypeChanger): anything else is released first and replaced with an
-// empty String, a null data pointer, as String() is.
-inline godot::String *string_in(godot::Variant &r_target) {
-	if (type_of(r_target) != godot::Variant::STRING) {
-		release(r_target);
-		std::memset(reinterpret_cast<uint8_t *>(r_target._native_ptr()) + 8, 0, sizeof(godot::Variant) - 8);
-		const int32_t type = godot::Variant::STRING;
-		std::memcpy(r_target._native_ptr(), &type, sizeof(type));
-	}
-	return internal_pointer<godot::String>(r_target);
 }
 
 // `r_target = []` or `{}` (OPCODE_CONSTRUCT_ARRAY/DICTIONARY with no
@@ -34,6 +25,25 @@ inline void construct_empty(godot::Variant &r_target, godot::Variant::Type p_typ
 	release(r_target);
 	GDExtensionCallError error;
 	godot::gdextension_interface::variant_construct(static_cast<GDExtensionVariantType>(p_type), r_target._native_ptr(), nullptr, 0, &error);
+}
+
+// The String `r_target` holds, for an engine operator to write its result
+// into (as OPERATOR_VALIDATED writes into its target's String after
+// VariantTypeChanger): anything else is released first and replaced with an
+// empty String, a null data pointer, as String() is; made by the engine
+// where that layout is not known.
+inline godot::String *string_in(godot::Variant &r_target) {
+	if (type_of(r_target) != godot::Variant::STRING) {
+		if (!internal_inline_native || !empty_string_is_zero) [[unlikely]] {
+			construct_empty(r_target, godot::Variant::STRING);
+			return internal_pointer<godot::String>(r_target);
+		}
+		release(r_target);
+		std::memset(reinterpret_cast<uint8_t *>(r_target._native_ptr()) + 8, 0, sizeof(godot::Variant) - 8);
+		const int32_t type = godot::Variant::STRING;
+		std::memcpy(r_target._native_ptr(), &type, sizeof(type));
+	}
+	return internal_pointer<godot::String>(r_target);
 }
 
 // Whether an engine method writes an Array or Dictionary result over a null
