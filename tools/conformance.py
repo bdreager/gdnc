@@ -57,7 +57,9 @@ and one run_tests.py runs both.
 With --safe the compiled runs are in safe mode (docs/exporting.md), which
 must compute the same answers: the results are compared with the same
 baseline, and the run fails if any native path is on, where every other run
-fails if one is off. Only on this machine, whose games get the tool's
+fails if one is off. The tests of turning safe mode off (SAFE_MODE_RUNS) run
+with it off all the same, so they count in the total but not as safe mode's;
+the last line names them. Only on this machine, whose games get the tool's
 environment.
 
 Usage:
@@ -925,7 +927,7 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--strip-names", action="store_true", help="compile with release name stripping")
     parser.add_argument("--release", action="store_true", help="release exports, names stripped")
-    parser.add_argument("--safe", action="store_true", help="the compiled runs in safe mode; fails if a native path is on")
+    parser.add_argument("--safe", action="store_true", help="the compiled runs in safe mode, but for the tests of turning it off, which are named; fails if a native path is on")
     parser.add_argument("--diff", action="store_true", help="print how each failing test's runs differ")
     parser.add_argument("--target", choices=test_targets.TARGETS, default="host", help="where the tests run (tools/test_targets.py)")
     args = parser.parse_args()
@@ -962,6 +964,9 @@ def main():
     print(f"pass {counts['PASS']} / fail {counts['FAIL']} / unsupported {counts['UNSUPPORTED']} of {len(results)}")
 
     if args.safe:
+        off = [test for test, (_, _, mode) in SAFE_MODE_RUNS.items() if mode.startswith("off") and results.get(test, ("UNSUPPORTED",))[0] != "UNSUPPORTED"]
+        if off:
+            print(f"of these, {len(off)} ran with safe mode off, which they test: {', '.join(off)}")
         args.update = False  # The baseline is the default mode's.
     if args.strip_names or set_aside_on(args.target):
         # Compared with the baseline, without the tests set aside.
