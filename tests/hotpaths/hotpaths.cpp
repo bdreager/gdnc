@@ -51,6 +51,12 @@ HOT bool hot_is_int(const Variant &p_value) { return gdnc::can_convert_strict(p_
 HOT GDExtensionObjectPtr hot_validated_object(const Variant &p_value) { return gdnc::validated_object(p_value); }
 HOT void hot_assign_name_text(Variant &r_target, const Variant &p_name) { gdnc::assign_name_text(r_target, p_name); }
 
+// A String result's place and a value built in a Variant, each written at the
+// Variant's data only where internal_inline_native says it is there: no
+// test's output shows that check missing, this code does.
+HOT String *hot_string_in(Variant &r_target) { return gdnc::string_in(r_target); }
+HOT void hot_construct_in(Variant &r_target, GDExtensionPtrConstructor p_constructor, const GDExtensionConstTypePtr *p_args) { gdnc::construct_in(r_target, Variant::ARRAY, p_constructor, p_args); }
+
 // Containers: Array and packed array elements, sizes, Dictionary reads.
 HOT bool hot_array_get(const Variant &p_array, int64_t p_index, Variant &r_ret) { return gdnc::get_indexed(p_array, p_index, r_ret); }
 HOT bool hot_array_get_int(const Variant &p_array, int64_t p_index, int64_t &r_value) { return gdnc::array_get(p_array, p_index, r_value); }
