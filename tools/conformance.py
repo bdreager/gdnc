@@ -173,12 +173,13 @@ INT_DIVISION_CRASHES = {
 NAN_BLIND_TARGETS = ("windows-x86_64", "windows-x86_32", "linux-x86_64")
 NAN_BLIND = {"res://gdnc/inline_math.gd", "res://gdnc/inline_methods.gd", "res://gdnc/inline_operators.gd"}
 # Tests whose compiled game runs on this machine from a copy with
-# `gdnc/safe_mode=true` in an override.cfg beside it, whatever --safe says:
-# {test: (GDNC_SAFE_MODE, or None for none, the mode the game must report)}.
-# Other targets run them as any other test.
+# `gdnc/safe_mode` in an override.cfg beside it, whatever --safe says:
+# {test: (GDNC_SAFE_MODE, or None for none, the setting, the mode the game
+# must report)}. Other targets run them as any other test.
 SAFE_MODE_RUNS = {
-    "res://gdnc/safe_mode_environment.gd": ("0", "off, from environment"),
-    "res://gdnc/safe_mode_setting.gd": (None, "on, from project setting"),
+    "res://gdnc/safe_mode_environment.gd": ("0", "true", "off, from environment"),
+    "res://gdnc/safe_mode_not_bool.gd": (None, '"false"', "off, from default"),
+    "res://gdnc/safe_mode_setting.gd": (None, "true", "on, from project setting"),
 }
 BYTES_HASH = re.compile(r"(?m)^\d+ bytes, sha256 \w+\n")
 RUNNER = "res://runner.gd"
@@ -651,24 +652,24 @@ def start_up_problem(stdout, mode, safe):
     return None
 
 
-def copy_with_safe_mode(target):
+def copy_with_safe_mode(target, setting):
     """A copy of the host ``target``'s compiled app whose project setting
-    gdnc/safe_mode is on (Godot reads override.cfg beside the executable);
-    return its executable."""
+    gdnc/safe_mode is ``setting`` (Godot reads override.cfg beside the
+    executable); return its executable."""
     binary = target.apps[True]
     app = binary.parent.parent.parent
-    copy = app.with_name(app.stem + "-safe-mode.app")
+    copy = app.with_name(f"{app.stem}-safe-mode-{setting.strip(chr(34))}.app")
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(app, copy, symlinks=True)
     copied = copy / binary.relative_to(app)
-    copied.with_name("override.cfg").write_text("config_version=5\n\n[gdnc]\n\nsafe_mode=true\n")
+    copied.with_name("override.cfg").write_text(f"config_version=5\n\n[gdnc]\n\nsafe_mode={setting}\n")
     return copied
 
 
 def run_safe_mode_test(target, binary, test):
     """Run a SAFE_MODE_RUNS ``test`` in ``binary`` (copy_with_safe_mode());
     return (CompletedProcess or None on timeout, what is wrong with its mode or None)."""
-    value, mode = SAFE_MODE_RUNS[test]
+    value, _, mode = SAFE_MODE_RUNS[test]
     env = {name: text for name, text in os.environ.items() if name != "GDNC_SAFE_MODE"} | ({} if value is None else {"GDNC_SAFE_MODE": value})
     def run(verbose):
         return subprocess.run([str(binary), *target.command(test, True, verbose=verbose)[1:]], capture_output=True, text=True, timeout=target.timeout, cwd=EXPORTS, env=env)
@@ -732,7 +733,7 @@ def run_all(tests, target, strip_names=False, show_diff=False, safe=False):
             results[test] = ("UNSUPPORTED", set_aside[test] + " (set aside with --release)")
             supported.remove(test)
     target.tests = supported  # What a Windows bundle runs.
-    safe_mode_binary = None
+    safe_mode_binaries = {}  # By the setting.
     target.start()
     try:
         if supported:
@@ -747,7 +748,8 @@ def run_all(tests, target, strip_names=False, show_diff=False, safe=False):
                 raise CheckFailed(f"{problem}\n{probe.stdout[-3000:]}\n{probe.stderr[-3000:]}")
 
         safe_mode_tests = [test for test in supported if test in SAFE_MODE_RUNS] if target.name == "host" else []
-        safe_mode_binary = copy_with_safe_mode(target) if safe_mode_tests else None
+        for setting in sorted({SAFE_MODE_RUNS[test][1] for test in safe_mode_tests}):
+            safe_mode_binaries[setting] = copy_with_safe_mode(target, setting)
 
         cache = None
         if target.caches_interpreted:
@@ -762,7 +764,7 @@ def run_all(tests, target, strip_names=False, show_diff=False, safe=False):
             if interpreted is None:
                 return test, ("FAIL", "interpreted run timed out")
             if test in safe_mode_tests:
-                compiled, problem = run_safe_mode_test(target, safe_mode_binary, test)
+                compiled, problem = run_safe_mode_test(target, safe_mode_binaries[SAFE_MODE_RUNS[test][1]], test)
                 if problem is not None:
                     return test, ("FAIL", problem.replace("\n", "; "))
             else:
@@ -788,8 +790,8 @@ def run_all(tests, target, strip_names=False, show_diff=False, safe=False):
         with ThreadPoolExecutor(max_workers=target.workers) as pool:
             results.update(pool.map(one, supported))
     finally:
-        if safe_mode_binary is not None:
-            shutil.rmtree(safe_mode_binary.parent.parent.parent, ignore_errors=True)
+        for binary in safe_mode_binaries.values():
+            shutil.rmtree(binary.parent.parent.parent, ignore_errors=True)
         target.stop()
     return results
 

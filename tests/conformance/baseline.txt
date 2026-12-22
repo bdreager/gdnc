@@ -289,6 +289,7 @@ PASS res://gdnc/reflection_calls.gd
 PASS res://gdnc/replaced_script_state.gd
 PASS res://gdnc/rpc_config.gd
 PASS res://gdnc/safe_mode_environment.gd
+PASS res://gdnc/safe_mode_not_bool.gd
 PASS res://gdnc/safe_mode_setting.gd
 PASS res://gdnc/scalar_conversions.gd
 PASS res://gdnc/script_argument_classes.gd

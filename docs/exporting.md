@@ -147,6 +147,10 @@ set decides, and with neither it is off:
    safe_mode=true
    ```
 
+   A value that is not a boolean, such as the text `"false"`, is ignored
+   with a warning. An override for a feature (`safe_mode.macos=true`) is
+   read only where the plain `safe_mode` is set too.
+
 With `--verbose` the game prints the mode and what chose it, such as
 `GDNC: safe mode: on, from project setting`, then a line for each
 shortcut, which says `(safe mode)` where that is why it is off.

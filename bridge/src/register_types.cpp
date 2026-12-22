@@ -55,7 +55,9 @@ static constexpr bool SAFE_MODE_DEFAULT = false;
 
 // Sets gdnc::safe_mode, and returns what chose it: GDNC_SAFE_MODE in the
 // environment (1 or 0; anything else is ignored), so that one export can be
-// run both ways, else the project setting gdnc/safe_mode, else the default.
+// run both ways, else the project setting gdnc/safe_mode (a bool; anything
+// else is ignored with a warning, as the String "false" would convert to
+// true), else the default.
 static const char *choose_safe_mode() {
 	const String asked = OS::get_singleton()->get_environment("GDNC_SAFE_MODE");
 	if (asked == "1" || asked == "0") {
@@ -64,8 +66,12 @@ static const char *choose_safe_mode() {
 	}
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
 	if (settings->has_setting("gdnc/safe_mode")) {
-		gdnc::safe_mode = settings->get_setting_with_override("gdnc/safe_mode");
-		return "project setting";
+		const Variant chosen = settings->get_setting_with_override("gdnc/safe_mode");
+		if (chosen.get_type() == Variant::BOOL) {
+			gdnc::safe_mode = chosen;
+			return "project setting";
+		}
+		WARN_PRINT(vformat("GDNC: the project setting gdnc/safe_mode is ignored: it must be true or false, not a %s.", Variant::get_type_name(chosen.get_type())));
 	}
 	gdnc::safe_mode = SAFE_MODE_DEFAULT;
 	return "default";
