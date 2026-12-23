@@ -2853,6 +2853,12 @@ void ScriptEmitter::infer_local_types() {
 		if (((ops[i].op == StringName("get") || ops[i].op == StringName("set")) && inferred(i, "index")) || (ops[i].op == StringName("set") && inferred(i, "source"))) {
 			keyed_index_ops.insert(i);
 		}
+		for (const IRAddress &arg : list(ops[i], "args")) {
+			const int64_t use = key_of(i, arg);
+			if (use >= 0 && types[uint32_t(use)] != VARIANT) {
+				untyped_argument_ops.insert(i);
+			}
+		}
 		if (ops[i].op == StringName("binary_operator") && operator_from_name(text(ops[i], "operator")) == Variant::OP_MODULE && (inferred(i, "left") || inferred(i, "right"))) {
 			untyped_format_ops.insert(i);
 		}

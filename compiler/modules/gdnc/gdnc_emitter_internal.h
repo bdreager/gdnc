@@ -579,6 +579,8 @@ class ScriptEmitter {
 	// `%` ops with an operand typed by infer_local_types(): OPCODE_OPERATOR's in
 	// the source, so a String format's errors stop the function in debug.
 	HashSet<int> untyped_format_ops;
+	// Calls, constructions and operators with an argument or operand it typed.
+	HashSet<int> untyped_argument_ops;
 	// Typed locals held natively, shown null until written (l<slot>_w).
 	HashSet<uint32_t> typed_native_locals;
 	void find_typed_native_locals();
@@ -625,6 +627,32 @@ class ScriptEmitter {
 			}
 		}
 		return true;
+	}
+
+	// Whether the interpreter makes the current op's call by each value's own
+	// type. It goes by the static types (a validated call) only with every
+	// argument given, each typed in the source, and no Variant parameter.
+	template <typename ParameterType>
+	bool goes_by_value(const Vector<IRAddress> &p_args, int p_count, ParameterType p_parameter) const {
+		bool by_value = p_args.size() != p_count || untyped_argument_ops.has(current_op);
+		for (int i = 0; i < p_args.size(); i++) {
+			by_value = by_value || !p_args[i].type.has_type() || p_parameter(i) == Variant::NIL;
+		}
+		return by_value;
+	}
+	// The tests (declared_type_check()) such a call needs before compiled code
+	// passes its arguments by their static types. A Variant parameter takes
+	// any value.
+	template <typename ParameterType>
+	Vector<String> own_type_checks(const Vector<IRAddress> &p_args, int p_count, ParameterType p_parameter) {
+		Vector<String> checks;
+		for (int i = 0; goes_by_value(p_args, p_count, p_parameter) && i < p_args.size(); i++) {
+			const String check = p_parameter(i) == Variant::NIL ? String() : declared_type_check(p_args[i]);
+			if (!check.is_empty()) {
+				checks.push_back(check);
+			}
+		}
+		return checks;
 	}
 
 	// A validated engine method call with native arguments and result

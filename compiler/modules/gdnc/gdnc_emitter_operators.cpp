@@ -234,6 +234,13 @@ String ScriptEmitter::declared_type_check(const IRAddress &p_value) {
 	if (p_value.mode == Address::FUNCTION_PARAMETER && param_unwritten(*function, param_position(p_value.slot))) {
 		return String(); // Converted when the function was called.
 	}
+	bool converts = false;
+	for (int from = Variant::NIL + 1; from < Variant::VARIANT_MAX; from++) {
+		converts = converts || (from != p_value.type.builtin_type && Variant::can_convert_strict(Variant::Type(from), p_value.type.builtin_type));
+	}
+	if (!converts) {
+		return String(); // A Dictionary, say: the analyser lets no other type through.
+	}
 	return vformat("gdnc::type_of(gdnc::as_variant(%s)) == %s", read(p_value), type_enum(p_value.type.builtin_type));
 }
 
@@ -567,9 +574,9 @@ bool ScriptEmitter::emit_value_method(const IROp &p_op, const String &p_name) {
 // validates only calls whose every argument has exactly the parameter's
 // builtin type (IS_BUILTIN_TYPE); a call with a Variant parameter
 // (`dictionary.get(key, default)`, `array.has(value)`) it makes by name
-// (OPCODE_CALL), which, the base's type being known, reaches the same
-// method with the same arguments, as a Variant parameter takes any
-// value: compiled code calls it directly.
+// (OPCODE_CALL), as one that leaves out a default or passes an untyped
+// local. Compiled code calls the same method directly, where the base and
+// the arguments hold their static types (own_type_checks()).
 bool ScriptEmitter::emit_variant_builtin_method(const IROp &p_op, const String &p_name) {
 	const IRAddress &base = address(p_op, "base");
 	const IRAddress &target = address(p_op, "target");
@@ -672,6 +679,15 @@ bool ScriptEmitter::emit_variant_builtin_method(const IROp &p_op, const String &
 		}
 		return true;
 	}
+	const auto parameter = [&](int i) { return Variant::get_builtin_method_argument_type(type, name, i); };
+	Vector<String> checks = own_type_checks(args, count, parameter);
+	if (const String check = declared_type_check(base); !check.is_empty() && goes_by_value(args, count, parameter)) {
+		checks.push_back(check);
+	}
+	if (!checks.is_empty()) {
+		line(vformat("if (%s) {", String(" && ").join(checks)));
+		depth++;
+	}
 	line("{");
 	depth++;
 	line(vformat("static const GDExtensionPtrBuiltInMethod method = gdnc::ptr_builtin_method(%s, %s, INT64_C(%d));", type_enum(type), cached_name(name), (int64_t)Variant::get_builtin_method_hash(type, name)));
@@ -761,6 +777,14 @@ bool ScriptEmitter::emit_variant_builtin_method(const IROp &p_op, const String &
 	}
 	depth--;
 	line("}");
+	if (!checks.is_empty()) {
+		depth--;
+		line("} else {");
+		depth++;
+		emit_dynamic_call(p_op, p_name);
+		depth--;
+		line("}");
+	}
 	return true;
 }
 

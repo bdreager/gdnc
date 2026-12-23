@@ -346,6 +346,7 @@ PASS res://gdnc/typed_array_scripts.gd
 PASS res://gdnc/typed_array_value_reads.gd
 PASS res://gdnc/typed_assign_moves.gd
 PASS res://gdnc/typed_builtin_calls.gd
+PASS res://gdnc/typed_constant_builtin_calls.gd
 PASS res://gdnc/typed_constant_static.gd
 PASS res://gdnc/typed_constant_values.gd
 PASS res://gdnc/typed_constructors.gd

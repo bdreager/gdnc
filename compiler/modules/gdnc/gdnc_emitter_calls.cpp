@@ -263,7 +263,8 @@ bool ScriptEmitter::emit_call_native_static(const IROp &p_op) {
 // OPCODE_CALL_BUILTIN_STATIC. An untyped argument passes where it holds the
 // parameter's type (any number for a float, converted as the call by name
 // converts it), tested at the call, as emit_value_method() does; anything
-// else makes the call by name.
+// else makes the call by name. In a call the interpreter makes by name, a
+// typed argument is tested too (own_type_checks()).
 bool ScriptEmitter::emit_call_builtin_type_static(const IROp &p_op) {
 	const Vector<IRAddress> &args = list(p_op, "args");
 	const IRAddress &target = address(p_op, "target");
@@ -284,6 +285,9 @@ bool ScriptEmitter::emit_call_builtin_type_static(const IROp &p_op) {
 			continue;
 		}
 		validated = parameter == Variant::NIL || (parameter != Variant::OBJECT && (is_native(kind) ? builtin_type_of(kind) == parameter : is_heap_builtin(args[i]) && args[i].type.builtin_type == parameter));
+	}
+	if (validated) {
+		guards.append_array(own_type_checks(args, count, [&](int i) { return Variant::get_builtin_method_argument_type(type, name, i); }));
 	}
 	const bool returns = validated && Variant::has_builtin_method_return_value(type, name);
 	const Variant::Type return_type = returns ? Variant::get_builtin_method_return_type(type, name) : Variant::NIL;

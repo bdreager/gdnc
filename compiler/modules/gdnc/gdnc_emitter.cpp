@@ -1799,6 +1799,7 @@ bool ScriptEmitter::emit_function(int p_index) {
 	numeric_reads.clear();
 	keyed_index_ops.clear();
 	untyped_format_ops.clear();
+	untyped_argument_ops.clear();
 	typed_native_locals.clear();
 	find_object_locals();
 	if (coroutine) {
