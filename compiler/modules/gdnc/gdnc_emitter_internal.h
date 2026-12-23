@@ -359,6 +359,7 @@ class ScriptEmitter {
 	String fold_expr(const Ref<Fold> &p_fold);
 	String container_script(const Variant &p_script);
 	void emit_operator_at_place(const IRAddress &p_target, Variant::Operator p_op, const String &p_message, const String &p_a, const String &p_b, bool p_string_literal = false);
+	void emit_untyped_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress &p_right);
 	void note_used(const String &p_text, const char *p_how);
 	void note_constant(const Variant &p_value);
 	String message_name(const String &p_name) const;

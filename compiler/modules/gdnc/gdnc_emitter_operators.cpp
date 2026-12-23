@@ -984,14 +984,36 @@ bool ScriptEmitter::emit_binary_operator_known(const IROp &p_op, const IRAddress
 	// interpreter's OPCODE_OPERATOR, whose debug build stops at a format
 	// error (gdnc::evaluate_at()).
 	const bool untyped_format = untyped_format_ops.has(current_op) && left.type.kind == GDScriptDataType::BUILTIN && (left.type.builtin_type == Variant::STRING || left.type.builtin_type == Variant::STRING_NAME);
-	if (!untyped_format && emit_value_operator(target, op, left, &right)) {
-		return true;
+	// With an operand untyped in the source, the interpreter goes by the types
+	// both hold: the other one is tested first (declared_type_check()).
+	String held;
+	if (!untyped_format && untyped_argument_ops.has(current_op)) {
+		held = is_heap_builtin(left) ? declared_type_check(left) : declared_type_check(right);
 	}
-	const String message = vformat("gdnc::operator_error(Variant::%s, gdnc::as_variant(%s), gdnc::as_variant(%s))", OPERATOR_ENUMS[op], a, b);
-	const bool string_literal = (op == Variant::OP_EQUAL || op == Variant::OP_NOT_EQUAL) && !left.type.has_type() &&
-			right.mode == Address::CONSTANT && right.fold.is_null() && right.constant.get_type() == Variant::STRING;
-	emit_operator_at_place(target, op, message, variant_operand(left), variant_operand(right), string_literal);
+	if (!held.is_empty()) {
+		line(vformat("if (!(%s)) {", held));
+		depth++;
+		emit_untyped_operator(target, op, left, right);
+		depth--;
+		line("} else {");
+		depth++;
+	}
+	if (untyped_format || !emit_value_operator(target, op, left, &right)) {
+		emit_untyped_operator(target, op, left, right);
+	}
+	if (!held.is_empty()) {
+		depth--;
+		line("}");
+	}
 	return true;
+}
+
+// The operator on what both operands hold (emit_operator_at_place()).
+void ScriptEmitter::emit_untyped_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress &p_right) {
+	const String message = vformat("gdnc::operator_error(Variant::%s, gdnc::as_variant(%s), gdnc::as_variant(%s))", OPERATOR_ENUMS[p_op], read(p_left), read(p_right));
+	const bool string_literal = (p_op == Variant::OP_EQUAL || p_op == Variant::OP_NOT_EQUAL) && !p_left.type.has_type() &&
+			p_right.mode == Address::CONSTANT && p_right.fold.is_null() && p_right.constant.get_type() == Variant::STRING;
+	emit_operator_at_place(p_target, p_op, message, variant_operand(p_left), variant_operand(p_right), string_literal);
 }
 
 // OPCODE_OPERATOR for operands whose types are not both known: the place
@@ -1471,7 +1493,9 @@ bool ScriptEmitter::emit_construct(const IROp &p_op) {
 			for (int i = 0; exact && i < args.size(); i++) {
 				const Variant::Type parameter = Variant::get_constructor_argument_type(type, c, i);
 				const Kind arg_kind = kind_of(args[i].type);
-				exact = parameter != Variant::NIL && parameter != Variant::OBJECT &&
+				// With an untyped argument beside it, the interpreter picks the
+				// constructor by the types the arguments hold.
+				exact = parameter != Variant::NIL && parameter != Variant::OBJECT && (!untyped_argument_ops.has(current_op) || declared_type_check(args[i]).is_empty()) &&
 						(is_native(arg_kind) ? builtin_type_of(arg_kind) == parameter : (is_heap_builtin(args[i]) && args[i].type.builtin_type == parameter));
 			}
 			constructor = exact ? c : -1;

@@ -2881,6 +2881,9 @@ void ScriptEmitter::infer_local_types() {
 				untyped_argument_ops.insert(i);
 			}
 		}
+		if (ops[i].op == StringName("binary_operator") && (inferred(i, "left") || inferred(i, "right"))) {
+			untyped_argument_ops.insert(i);
+		}
 		if (ops[i].op == StringName("binary_operator") && operator_from_name(text(ops[i], "operator")) == Variant::OP_MODULE && (inferred(i, "left") || inferred(i, "right"))) {
 			untyped_format_ops.insert(i);
 		}
