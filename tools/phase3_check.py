@@ -363,6 +363,9 @@ func _ready() -> void:
 		print(script, " ", ResourceLoader.exists(script), " ", ResourceLoader.get_dependencies(script))
 	# GDScript's loader answers exists() for GDNC's, except for a type only GDNC's takes.
 	print(ResourceLoader.exists("res://uses_shipped.gd", "GDNCScript") == ProjectSettings.get_setting("gdnc/compiled"))
+	# A type that is no script's: of a script nothing has loaded, then of one that this script's `Shipped` has.
+	for script: String in ["res://uses_shipped.gd", "res://shipped.gd"]:
+		print(ResourceLoader.exists(script, "Resource"), " ", ResourceLoader.load(script, "Resource") != null)
 	# The `.gdc` file loaded by its own name: listed so, then as the remap names it.
 	var remap := ConfigFile.new()
 	print(remap.load("res://uses_shipped.gd.remap"))

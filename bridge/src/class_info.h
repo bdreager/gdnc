@@ -395,6 +395,9 @@ void ensure_static_init(const CompiledClass *p_compiled);
 // dependency, and on a load that ignores the cache; other loads find it.
 bool first_load(const CompiledClass *p_compiled);
 
+// Whether the script is loaded, itself or as another's dependency.
+bool already_loaded(const CompiledClass *p_compiled);
+
 // Prints what Godot printed compiling the script (ClassInfo::load_errors),
 // as it does each time it loads or reloads it; with `p_preload` (its first
 // load), loading its preloaded resources among them, as GDScript's analyser

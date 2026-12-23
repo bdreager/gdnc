@@ -97,6 +97,13 @@ static String script_path(const String &p_path, const String &p_original_path) {
 	return p_original_path.is_empty() ? p_path : p_original_path;
 }
 
+// The compiled class of the script `p_path` names, by its own path or that of
+// the `.gdc` file an export remaps it to; null for none.
+static const gdnc::CompiledClass *compiled_class(const String &p_path) {
+	const gdnc::CompiledClass *compiled = gdnc::find_class(p_path);
+	return compiled == nullptr && p_path.get_extension().to_lower() == "gdc" ? gdnc::find_class(p_path.get_basename() + String(".gd")) : compiled;
+}
+
 PackedStringArray GDNCLoader::_get_recognized_extensions() const {
 	return PackedStringArray({ "gd", "gdc" });
 }
@@ -112,11 +119,17 @@ PackedStringArray GDNCLoader::_get_recognized_extensions() const {
 //
 // `p_type` is the type hint of exists() and load(), empty for none. As
 // GDScript's loader, this one takes a script's types only, so a script asked
-// for as a Texture2D is not found. GDNCScript is one of them: a scene that a
-// compiled game saves names its scripts' type so.
+// for as a Texture2D is not found. GDNCScript is one of them: an interpreted
+// script that preloads a compiled one (a mod) passes the type
+// _get_resource_type() gives. A script already loaded is found whatever the
+// type: the interpreter puts a script's dependencies in the engine's cache,
+// which does not look at it, where load_dependencies() only marks them.
 bool GDNCLoader::_recognize_path(const String &p_path, const StringName &p_type) const {
 	if (!p_type.is_empty() && p_type != StringName("GDScript") && !_handles_type(p_type)) {
-		return false;
+		const gdnc::CompiledClass *compiled = compiled_class(p_path);
+		if (compiled == nullptr || !gdnc::already_loaded(compiled)) {
+			return false;
+		}
 	}
 	// In any case, as GDScript's loader (ResourceFormatLoaderGDScript) reads it.
 	const String extension = p_path.get_extension().to_lower();

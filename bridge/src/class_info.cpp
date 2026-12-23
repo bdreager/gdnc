@@ -369,6 +369,11 @@ bool first_load(const CompiledClass *p_compiled) {
 	return first;
 }
 
+bool already_loaded(const CompiledClass *p_compiled) {
+	std::lock_guard<std::mutex> lock(loaded_mutex);
+	return p_compiled->loaded;
+}
+
 bool load_dependencies(const CompiledClass *p_compiled) {
 	bool failed = false;
 	loading_dependencies.push_back(p_compiled);
