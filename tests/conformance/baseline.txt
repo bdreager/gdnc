@@ -306,6 +306,7 @@ PASS res://gdnc/script_path_unicode.gd
 PASS res://gdnc/script_property_defaults.gd
 PASS res://gdnc/script_reload.gd
 PASS res://gdnc/script_static_assign_errors.gd
+PASS res://gdnc/script_type_hint.gd
 PASS res://gdnc/script_typed_constants.gd
 PASS res://gdnc/script_typed_elements.gd
 PASS res://gdnc/script_typed_gdscript.gd

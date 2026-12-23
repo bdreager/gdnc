@@ -109,7 +109,15 @@ PackedStringArray GDNCLoader::_get_recognized_extensions() const {
 // is a path with neither a compiled script nor a file, such as a script the
 // export preset leaves out: GDScript's loader fails on it as it fails in an
 // interpreted game, with the same errors.
+//
+// `p_type` is the type hint of exists() and load(), empty for none. As
+// GDScript's loader, this one takes a script's types only, so a script asked
+// for as a Texture2D is not found. GDNCScript is one of them: a scene that a
+// compiled game saves names its scripts' type so.
 bool GDNCLoader::_recognize_path(const String &p_path, const StringName &p_type) const {
+	if (!p_type.is_empty() && p_type != StringName("GDScript") && !_handles_type(p_type)) {
+		return false;
+	}
 	// In any case, as GDScript's loader (ResourceFormatLoaderGDScript) reads it.
 	const String extension = p_path.get_extension().to_lower();
 	return (extension == "gd" || extension == "gdc") && p_path.begins_with("res://") && (gdnc::find_class(p_path) != nullptr || FileAccess::file_exists(p_path));
