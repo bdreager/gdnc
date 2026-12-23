@@ -16,7 +16,8 @@ modes, headless:
 Each play must report the same errors and warnings in both builds (the games
 leak a little at exit, interpreted too), and battle-board's seeded balance
 run the same results. Then the benchmark alternates compiled and interpreted
-runs and compares medians; compiled must not be slower in any measure:
+runs and compares medians; compiled, with safe mode (docs/exporting.md) off
+in every play, must not be slower in any measure:
 
 - monsters: the host's process time during a match (`--auto-cpu`, in the
   same house with `--auto-seed`; the copy's autopilot allows both flags in
@@ -252,6 +253,7 @@ def main():
     parser.add_argument("--only", choices=["monsters", "battle-board"])
     parser.add_argument("--keep", action="store_true", help="keep the exports and their symbols (to profile them; delete them after)")
     args = parser.parse_args()
+    os.environ["GDNC_SAFE_MODE"] = "0"  # In the games it runs; interpreted ones ignore it.
     # The projects export universal macOS apps: both slices.
     os.environ["GDNC_TOOLCHAIN"] = str(package(link_zig=True, targets=["macos-arm64", "macos-x86_64"]))
     try:

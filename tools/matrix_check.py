@@ -19,6 +19,9 @@ a freed object). Cases needing a Callable or a typed container are left
 out, and so are those whose result changes from run to run (random
 numbers, hashes, addresses); EXCLUDED names the rest.
 
+Compiled runs have safe mode (docs/exporting.md) off: the check is of the
+fast paths, and known_slower.txt was measured with them.
+
 Each case is one function: a loop doing the operation four times per
 pass on values passed in as arguments (so no compiler can fold it). The
 project is exported for macOS interpreted and compiled, in debug and in
@@ -48,6 +51,7 @@ Usage:
 import argparse
 import fnmatch
 import json
+import os
 import shutil
 import statistics
 import subprocess
@@ -594,6 +598,7 @@ def main():
     if args.self_test:
         self_test()
         return 0
+    os.environ["GDNC_SAFE_MODE"] = "0"  # In the games it runs; interpreted ones ignore it.
     selected = cases(json.loads(godot_version.api_file().read_text()))
     if args.only:
         selected = [case for case in selected if any(fnmatch.fnmatch(case[0], glob) for glob in args.only.split(","))]

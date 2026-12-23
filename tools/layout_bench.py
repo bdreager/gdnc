@@ -5,7 +5,8 @@ Not a check. Identical machine code moves 3 to 9 % with where the linker
 puts it (docs/benchmarks-history.md, "The 1.0 dip" and "Coroutine fixes,
 bridge speed-ups and code placement"), so one A/B of two builds cannot say
 whether a change or its placement moved a benchmark. This tool measures
-tests/bench compiled for macOS arm64 in release:
+tests/bench compiled for macOS arm64 in release, run with safe mode
+(docs/exporting.md) off, as every build before it was the default ran:
 
 - --snapshot copies the toolchain built from the current tree
   (package_toolchain.py --link-zig, macOS arm64) out of build/, with the
@@ -1013,6 +1014,7 @@ def main():
     if args.snapshot:
         snapshot(args.snapshot)
         return 0
+    os.environ["GDNC_SAFE_MODE"] = "0"  # In the games it runs.
     if args.resume:
         return execute(args.resume.resolve())
     if args.sensitivity:
