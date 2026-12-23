@@ -196,9 +196,10 @@ bool ScriptEmitter::emit_method_bind(const IROp &p_op) {
 		declare_storage("String", "error");
 		line(vformat("if (!gdnc::script_new(script, %s%s, %d, ret, error)) {", compiled, arguments, args.size()));
 	} else {
-		// Validated or not: the unvalidated call is the one whose
-		// arguments need a conversion, which emit_method_ptrcall() turns
-		// down.
+		// Validated or not: the unvalidated call converts its arguments by
+		// their own types, so emit_method_ptrcall() turns down one whose
+		// declared types differ, and tests the others where the interpreter
+		// makes that call (own_type_checks()).
 		const auto variant_call = [&]() { emit_variant_method_call(p_op, class_name, method_name); };
 		if (!emit_method_ptrcall(p_op, class_name, method_name, variant_call)) {
 			variant_call();

@@ -663,7 +663,8 @@ class ScriptEmitter {
 	// (is_object_argument()), each with exactly the method's types, or any
 	// value for a Variant parameter or result, and every argument is given
 	// or has a default can_pass_defaults() passes. A freed object takes the Variant call
-	// (`p_variant_call`), which reports it. Emits the call inside the
+	// (`p_variant_call`), which reports it, and so does a value the interpreter
+	// converts (own_type_checks()). Emits the call inside the
 	// caller's block and returns true; otherwise emits nothing and returns
 	// false, and the Variant call is used.
 	template <typename VariantCall>
@@ -719,17 +720,18 @@ class ScriptEmitter {
 			}
 		}
 		const IRAddress &base = address(p_op, "base");
-		Vector<String> objects_valid;
+		Vector<String> checks;
 		for (int i = 0; i < args.size(); i++) {
 			if (args[i].mode == Address::SELF && is_object_argument(args[i], bind->get_argument_info(i))) {
 				line(vformat("GDExtensionObjectPtr o%d = self->owner.object();", i)); // Alive while its function runs.
 			} else if (is_object_argument(args[i], bind->get_argument_info(i))) {
 				line(vformat("GDExtensionObjectPtr o%d = nullptr;", i));
-				objects_valid.push_back(vformat("gdnc::object_argument(gdnc::as_variant(%s), o%d)", read(args[i]), i));
+				checks.push_back(vformat("gdnc::object_argument(gdnc::as_variant(%s), o%d)", read(args[i]), i));
 			}
 		}
-		if (!objects_valid.is_empty()) {
-			line(vformat("if (%s) {", String(" && ").join(objects_valid)));
+		checks.append_array(own_type_checks(args, count, parameter));
+		if (!checks.is_empty()) {
+			line(vformat("if (%s) {", String(" && ").join(checks)));
 			depth++;
 		}
 		line(vformat("static gdnc::MethodBindCache cache = { %s, %s, INT64_C(%d), nullptr };", c_string(p_class), c_string(p_method), (int64_t)p_op.method_hash));
@@ -782,7 +784,7 @@ class ScriptEmitter {
 		} else if (bind->has_return() && target.mode != Address::NIL) {
 			line(store(target, moved.is_empty() ? String("std::move(ret)") : moved));
 		}
-		if (!objects_valid.is_empty()) {
+		if (!checks.is_empty()) {
 			depth--;
 			line("} else {");
 			depth++;
