@@ -61,8 +61,9 @@ must compute the same answers: the results are compared with the same
 baseline, and the run fails if any native path is off. --safe chooses safe
 mode itself, whatever the default. The tests of choosing a mode
 (SAFE_MODE_RUNS) run in the one they test all the same, so they count in the
-total but not as the run's mode's; the last line names them. --fast and
---safe only on this machine, whose games get the tool's environment.
+total but not as the run's mode's; the last line names them. Both options
+work on every target: they set the project setting `gdnc/safe_mode` of the
+exported games.
 
 Usage:
     python3 tools/conformance.py [--update] [--only <glob>] [--strip-names] [--release] [--safe | --fast] [--target <target>]
@@ -186,6 +187,8 @@ SAFE_MODE_RUNS = {
     "res://gdnc/safe_mode_setting.gd": (None, "true", "on, from project setting"),
     "res://gdnc/safe_mode_setting_off.gd": (None, "false", "off, from project setting"),
 }
+# The project setting `gdnc/safe_mode` of the exported games (choose_mode()); None leaves it out.
+SAFE_MODE = None
 BYTES_HASH = re.compile(r"(?m)^\d+ bytes, sha256 \w+\n")
 RUNNER = "res://runner.gd"
 # Registered by make_project(), so loaded by every run, compiled or not.
@@ -469,6 +472,21 @@ def build_test_addon(project):
         f'[libraries]\n\n{os_tag}.editor{arch} = "res://{TEST_ADDON}/{name}"\n')
 
 
+def add_mode_options(parser):
+    """--safe and --fast, for choose_mode()."""
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--safe", action="store_true", help="choose safe mode for the compiled runs, whatever the default; fails if a native path is on")
+    modes.add_argument("--fast", action="store_true", help="the compiled runs with safe mode off; fails if a native path is off")
+
+
+def choose_mode(parser, args):
+    """Take the compiled runs' mode from the options of add_mode_options()."""
+    if "GDNC_SAFE_MODE" in os.environ:  # It wins over the setting, and only in games on this machine.
+        parser.error("GDNC_SAFE_MODE is set: unset it, and choose with --safe or --fast")
+    global SAFE_MODE
+    SAFE_MODE = True if args.safe else False if args.fast else None
+
+
 def make_project(scripts=None):
     """(Re)create the conformance project from Godot's tests and
     tests/conformance, or with ``scripts`` ({path under gdnc/: source}) as
@@ -484,6 +502,8 @@ def make_project(scripts=None):
     # The targets run exported games, and Apple's arm64 exports need ETC2/ASTC
     # texture compression.
     settings += "\n[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\n"
+    if SAFE_MODE is not None:
+        settings += f"\n[gdnc]\n\nsafe_mode={str(SAFE_MODE).lower()}\n"
     (PROJECT / "project.godot").write_text(settings)
     shutil.copy2(REPO / "tests" / "projects" / "spike1" / "bin" / "gdnc.gdextension", PROJECT / "bin")
     build_test_addon(PROJECT)
@@ -628,8 +648,8 @@ def classify(tests):
 
 
 def expected_mode():
-    """The mode a compiled game must report that gets this process's environment."""
-    return {"1": "on, from environment", "0": "off, from environment"}.get(os.environ.get("GDNC_SAFE_MODE"), "on, from default")
+    """The mode a compiled game must report (SAFE_MODE)."""
+    return {None: "on, from default", True: "on, from project setting", False: "off, from project setting"}[SAFE_MODE]
 
 
 def start_up_problem(stdout, mode, safe):
@@ -691,8 +711,8 @@ def run_safe_mode_test(target, binary, test):
 
 def run_all(tests, target, strip_names=False, show_diff=False):
     """Run ``tests`` on ``target`` (test_targets), with names stripped if
-    ``strip_names``, the compiled runs in the mode this process's
-    GDNC_SAFE_MODE chooses, or their default; return {test: (status, reason)}."""
+    ``strip_names``, the compiled runs in the mode the project was
+    made with (SAFE_MODE); return {test: (status, reason)}."""
     if not GDNC.exists():
         raise CheckFailed(f"{GDNC} not found; run tools/build_gdnc.py")
     # Emitting every test at once almost always works; only when it fails is
@@ -937,20 +957,14 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--strip-names", action="store_true", help="compile with release name stripping")
     parser.add_argument("--release", action="store_true", help="release exports, names stripped")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--safe", action="store_true", help="choose safe mode for the compiled runs, whatever the default; fails if a native path is on")
-    modes.add_argument("--fast", action="store_true", help="the compiled runs with safe mode off; fails if a native path is off")
+    add_mode_options(parser)
     parser.add_argument("--diff", action="store_true", help="print how each failing test's runs differ")
     parser.add_argument("--target", choices=test_targets.TARGETS, default="host", help="where the tests run (tools/test_targets.py)")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
-    os.environ.pop("GDNC_SAFE_MODE", None)  # Without --safe or --fast, the default is what is tested.
-    if args.safe or args.fast:
-        if args.target != "host":
-            parser.error("--safe and --fast run on the host only: other targets' games do not get this tool's environment")
-        os.environ["GDNC_SAFE_MODE"] = "1" if args.safe else "0"  # Interpreted runs ignore it: their bridge is inactive.
+    choose_mode(parser, args)
     args.strip_names = args.strip_names or args.release
     if args.target != "host" or args.release:
         # Its own folders, so targets can run at the same time (tools/regress.py).

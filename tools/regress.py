@@ -190,7 +190,8 @@ STEPS = [
     # The same random scripts every time: a new difference shows as a failure here.
     ("fuzz", "full", check("fuzz", "--seed", "1", "--count", "200")),
     ("fuzz-x86_32", "full", check("fuzz", "--seed", "1", "--count", "200", "--target", "linux-x86_32")),
-    # 32-bit engines: their own layouts (the native paths' probes) and arm32's float maths (the inline set).
+    # 32-bit engines: arm32's float maths (the inline set). In safe mode, as every step that chooses no mode: their
+    # own layouts (the native paths' probes) take conformance.py --fast --target (docs/UPGRADING.md, step 8).
     # At the same time: each spends most of its time waiting on emulation.
     ("conformance_32bit", "full", together(("conformance_x86_32", check("conformance", "--target", "linux-x86_32")),
                                            ("conformance_arm32", check("conformance", "--target", "linux-arm32")))),

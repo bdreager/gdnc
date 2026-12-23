@@ -45,7 +45,7 @@ Code, comments and tests never name a release: they derive it, or describe the f
 
 7. **Install the new export templates:** extract `templates/macos.zip` and `templates/version.txt` into `~/Library/Application Support/Godot/export_templates/<version>/`. Extract `templates/ios.zip`, `templates/visionos.zip`, `templates/linux_{debug,release}.{x86_64,arm64,x86_32,arm32}`, `templates/android_{debug,release}.apk` and `templates/windows_{debug,release}_{x86_64,x86_32}{,_console}.exe` into the repository's `build/templates/` for `phase7_check.py` and `conformance.py --target ios-simulator`, `android-arm64`, `linux-<arch>` or `windows-<arch>`, then run `python3 tools/build_ios_simulator_template.py` (the official simulator library is x86-64 only). For the web, extract `templates/web_{release,nothreads_release}.zip` and `templates/web_dlink{,_nothreads}_{debug,release}.zip` into `build/web-spike/templates/`, and install the Emscripten version the new Godot pins (`python3 -c 'import sys; sys.path.insert(0, "tools"); import zig_build; print(zig_build.emscripten_version())'`) as an emsdk in `build/web-spike/emsdk`; `docs/exporting.md` names the version too. The engine web exports link into is then rebuilt by the first `conformance.py --target web --release`, `web_bench.py` or `package_toolchain.py` for a web target (`tools/build_web_engine.py`, several minutes the first time): it compiles the new Godot with GDNC's module (`bridge/web_engine/`) and takes the link flags from Godot's own build, so a change in how Godot builds for the web is picked up or fails there.
 
-8. **Run every check** (`python3 tools/regress.py --level full`, whose steps an upgrade can all break) and every tool's self-test. Start with the ones an upgrade breaks first:
+8. **Run every check** (`python3 tools/regress.py --level full`, whose steps an upgrade can all break) and every tool's self-test. Compiled code runs in safe mode there, the default, except in the timed checks `matrix` and `real_projects`, so the lines below with `--fast` and `GDNC_SAFE_MODE=0` are not among its steps. Start with the ones an upgrade breaks first:
 
    ```
    python3 tools/godot_version.py --self-test
@@ -57,6 +57,10 @@ Code, comments and tests never name a release: they derive it, or describe the f
    python3 tools/spike3_check.py --skip-build
    python3 tools/conformance.py               # Godot's own tests, from the new pin; see below
    python3 tools/conformance.py --fast        # with safe mode off: also, every layout read natively is still found
+   python3 tools/conformance.py --fast --release
+   python3 tools/conformance.py --fast --target linux-x86_64   # and each other target: its layouts are its own
+   python3 tools/fuzz.py --fast --seed 1 --count 200
+   GDNC_SAFE_MODE=0 python3 tools/regress.py --only spike1,tour,debugger
    python3 tools/conformance.py --strip-names
    python3 tools/feature_map.py               # every feature of the new release has a test
    ```
@@ -284,7 +288,8 @@ engine function or interpreter opcode GDNC's code names that is not
 watched (`vm_*` entries watch the interpreter's opcodes, `engine_*` the
 functions named), unless `NOT_COPIES` says why it is not a copy. The second half, the
 layouts read from memory, is checked by the library itself when it loads,
-and `conformance.py --fast` fails if any native path reports that it fell back.
+and `conformance.py --fast` fails if any native path reports that it fell back
+(on the machine or target it runs on: `--target`).
 
 **Small rules copied for the compiler.** Which types a Variant holds
 without heap storage (`variant_needs_deinit`, the engine's private

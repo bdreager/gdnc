@@ -11,7 +11,7 @@ answers by name), and a struct the extension API does not describe
 or opcode GDNC's sources name ("as GDScript::_new()", "OPCODE_AWAIT") must
 be watched here or listed in NOT_COPIES: the check fails on any other. Layouts read from the
 engine's memory are not listed here: the library finds and checks those
-when it loads, and conformance.py fails if any falls back.
+when it loads, and conformance.py --fast fails if any falls back.
 
 Each entry below names an engine snippet (a function, struct, macro or
 whole file of thirdparty/godot) and GDNC's copy of it. The reviewed text of

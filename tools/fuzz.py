@@ -30,9 +30,11 @@ checks the same scripts, here and on 32-bit Linux; --minutes runs new seeds
 until the time is up. --target runs the scripts elsewhere, as
 tools/conformance.py does (tools/test_targets.py): debug runs only, as the
 scripts divide by zero, which crashes Godot's release interpreter on x86.
+--fast runs them with safe mode off, as conformance.py does; without it they
+run in the default, safe mode.
 
 Usage:
-    python3 tools/fuzz.py [--seed N] [--count N] [--only I] [--no-release] [--target T] [--keep]
+    python3 tools/fuzz.py [--seed N] [--count N] [--only I] [--no-release] [--target T] [--safe | --fast] [--keep]
     python3 tools/fuzz.py --minutes 60
     python3 tools/fuzz.py --print SEED I     (the script, without running it)
     python3 tools/fuzz.py --self-test
@@ -969,6 +971,7 @@ def main():
     parser.add_argument("--no-release", action="store_true", help="debug runs only")
     parser.add_argument("--shrink", type=int, default=3, help="failures to shrink per batch (each takes a few minutes)")
     parser.add_argument("--target", choices=test_targets.TARGETS, default="host", help="where the scripts run (tools/test_targets.py); debug runs only elsewhere")
+    conformance.add_mode_options(parser)
     parser.add_argument("--keep", action="store_true", help="keep build/fuzz/project for a look")
     parser.add_argument("--print", nargs=2, type=int, metavar=("SEED", "I"), help="print one generated script")
     parser.add_argument("--self-test", action="store_true")
@@ -979,6 +982,7 @@ def main():
     if args.print:
         print(generate(*args.print).text(), end="")
         return 0
+    conformance.choose_mode(parser, args)
     global TARGET
     TARGET = args.target
     release = not args.no_release and TARGET == "host"
