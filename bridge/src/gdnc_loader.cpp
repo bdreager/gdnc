@@ -132,6 +132,22 @@ bool GDNCLoader::_exists(const String &p_path) const {
 Variant GDNCLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
 	const String path = script_path(p_path, p_original_path);
 	const gdnc::CompiledClass *compiled = gdnc::find_class(path);
+	if (compiled == nullptr && path.get_extension().to_lower() == "gdc") {
+		// An exported script's `.gdc` asked for by that name, as a game does
+		// that lists its files or reads a `.gd.remap`. As interpreted, a
+		// script of its own beside the `.gd` one: the engine names a resource
+		// by the path it was asked for, so one for both would change names.
+		const String source = path.get_basename() + String(".gd");
+		if (gdnc::find_class(source) != nullptr) {
+			const Ref<GDNCScript> loaded = ResourceLoader::get_singleton()->load(source);
+			Ref<GDNCScript> script;
+			script.instantiate();
+			if (loaded.is_valid()) { // Without a class if it failed to load.
+				script->set_compiled_class(loaded->get_compiled_class());
+			}
+			return script;
+		}
+	}
 
 	// ResourceFormatLoaderGDScript::load(): the script compiles on its first
 	// load (gdnc::first_load()) and on one that ignores the cache, which

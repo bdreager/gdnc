@@ -361,6 +361,13 @@ func _ready() -> void:
 	print(ResourceLoader.list_directory("res://"))
 	for script: String in ["res://main.gd", "res://uses_shipped.gd", "res://upper.GD"]:
 		print(script, " ", ResourceLoader.exists(script), " ", ResourceLoader.get_dependencies(script))
+	# The `.gdc` file loaded by its own name: listed so, then as the remap names it.
+	var remap := ConfigFile.new()
+	print(remap.load("res://uses_shipped.gd.remap"))
+	for file: String in ["res://uses_shipped.gdc", remap.get_value("remap", "path", "")]:
+		var named: Script = load(file)
+		print(named.resource_path, " ", named.can_instantiate(), " ", named.new().value() if named.can_instantiate() else null)
+	print(load("res://uses_shipped.gd").resource_path, " ", load("res://uses_shipped.gd") == load("res://uses_shipped.gdc"))
 	print(load("res://uses_shipped.gd").new().value(), " ", load("res://upper.GD").new().value())
 	print(Shipped.new().value(), " ", get_node_or_null("/root/Toolbox"))
 	get_tree().quit()
