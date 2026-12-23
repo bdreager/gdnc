@@ -56,6 +56,7 @@ Code, comments and tests never name a release: they derive it, or describe the f
    python3 tools/spike2_check.py --skip-build
    python3 tools/spike3_check.py --skip-build
    python3 tools/conformance.py               # Godot's own tests, from the new pin; see below
+   python3 tools/conformance.py --fast        # with safe mode off: also, every layout read natively is still found
    python3 tools/conformance.py --strip-names
    python3 tools/feature_map.py               # every feature of the new release has a test
    ```
@@ -80,7 +81,7 @@ that names what to fix.
 | Report | From | What it means |
 | --- | --- | --- |
 | `CHANGED <name>: <engine file>` with a diff, or `MISSING <name>` | `mirror_check.py` | Engine code GDNC copies changed (or moved). The report names GDNC's copy to bring in line. |
-| `native paths fell back to the engine` with `GDNC: ... off` lines | `conformance.py` | A layout the runtime reads natively moved. Compiled games still work, only slower. |
+| `native paths fell back to the engine` with `GDNC: ... off` lines | `conformance.py --fast` | A layout the runtime reads natively moved. Compiled games still work, only slower. |
 | A conformance test fails | `conformance.py` | Compiled code now behaves differently from the interpreter. |
 | A patch no longer applies, or the recorder does not compile | `build_gdnc.py` | Steps 4 and 5 above. |
 | A golden file differs | `spike2_check.py`, `spike3_check.py` | Godot's compiler generates different code (step 9). |
@@ -283,7 +284,7 @@ engine function or interpreter opcode GDNC's code names that is not
 watched (`vm_*` entries watch the interpreter's opcodes, `engine_*` the
 functions named), unless `NOT_COPIES` says why it is not a copy. The second half, the
 layouts read from memory, is checked by the library itself when it loads,
-and `conformance.py` fails if any native path reports that it fell back.
+and `conformance.py --fast` fails if any native path reports that it fell back.
 
 **Small rules copied for the compiler.** Which types a Variant holds
 without heap storage (`variant_needs_deinit`, the engine's private
@@ -645,8 +646,8 @@ library loads; if a release changes it, that path turns itself off and the
 engine's slower path is used instead. Nothing breaks, but the speed is lost
 silently, so check after an upgrade: build a project's library with
 `python3 tools/run_compiled.py tests/projects/phase3 --headless`, then run
-it with `--verbose` (`godot --headless --verbose --path tests/projects/phase3
--- --gdnc`). Every `GDNC: native ...` and `GDNC: Arrays read natively` line
+it with `--verbose` and safe mode off (`GDNC_SAFE_MODE=0 godot --headless
+--verbose --path tests/projects/phase3 -- --gdnc`). Every `GDNC: native ...` and `GDNC: Arrays read natively` line
 must be there, and none may say `off` or `through the engine`. If one does,
 find the new layout in the engine file its code comment names. One line is
 not a layout: `String methods through the engine` names the String

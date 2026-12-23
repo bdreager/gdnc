@@ -54,16 +54,18 @@ results are compared with the same baseline. --release works there too:
 on Windows its bundle goes beside the debug one (build/windows/<arch>-release),
 and one run_tests.py runs both.
 
-With --safe the compiled runs are in safe mode (docs/exporting.md), which
+The compiled runs are in the mode a game starts in when nothing chooses one,
+safe mode (docs/exporting.md), and the run fails if the game reports another,
+or a native path that is on. With --fast they run with safe mode off, which
 must compute the same answers: the results are compared with the same
-baseline, and the run fails if any native path is on, where every other run
-fails if one is off. The tests of turning safe mode off (SAFE_MODE_RUNS) run
-with it off all the same, so they count in the total but not as safe mode's;
-the last line names them. Only on this machine, whose games get the tool's
-environment.
+baseline, and the run fails if any native path is off. --safe chooses safe
+mode itself, whatever the default. The tests of choosing a mode
+(SAFE_MODE_RUNS) run in the one they test all the same, so they count in the
+total but not as the run's mode's; the last line names them. --fast and
+--safe only on this machine, whose games get the tool's environment.
 
 Usage:
-    python3 tools/conformance.py [--update] [--only <glob>] [--strip-names] [--release] [--safe] [--target <target>]
+    python3 tools/conformance.py [--update] [--only <glob>] [--strip-names] [--release] [--safe | --fast] [--target <target>]
     python3 tools/conformance.py --self-test
 """
 
@@ -175,13 +177,14 @@ INT_DIVISION_CRASHES = {
 NAN_BLIND_TARGETS = ("windows-x86_64", "windows-x86_32", "linux-x86_64")
 NAN_BLIND = {"res://gdnc/inline_math.gd", "res://gdnc/inline_methods.gd", "res://gdnc/inline_operators.gd"}
 # Tests whose compiled game runs on this machine from a copy with
-# `gdnc/safe_mode` in an override.cfg beside it, whatever --safe says:
+# `gdnc/safe_mode` in an override.cfg beside it, whatever --safe or --fast says:
 # {test: (GDNC_SAFE_MODE, or None for none, the setting, the mode the game
 # must report)}. Other targets run them as any other test.
 SAFE_MODE_RUNS = {
     "res://gdnc/safe_mode_environment.gd": ("0", "true", "off, from environment"),
-    "res://gdnc/safe_mode_not_bool.gd": (None, '"false"', "off, from default"),
+    "res://gdnc/safe_mode_not_bool.gd": (None, '"false"', "on, from default"),
     "res://gdnc/safe_mode_setting.gd": (None, "true", "on, from project setting"),
+    "res://gdnc/safe_mode_setting_off.gd": (None, "false", "off, from project setting"),
 }
 BYTES_HASH = re.compile(r"(?m)^\d+ bytes, sha256 \w+\n")
 RUNNER = "res://runner.gd"
@@ -624,6 +627,11 @@ def classify(tests):
     return errors
 
 
+def expected_mode():
+    """The mode a compiled game must report that gets this process's environment."""
+    return {"1": "on, from environment", "0": "off, from environment"}.get(os.environ.get("GDNC_SAFE_MODE"), "on, from default")
+
+
 def start_up_problem(stdout, mode, safe):
     """What is wrong with how a compiled game started, from its --verbose
     output, or None: the bridge must be active in safe mode ``mode`` ("on,
@@ -660,7 +668,7 @@ def copy_with_safe_mode(target, setting):
     executable); return its executable."""
     binary = target.apps[True]
     app = binary.parent.parent.parent
-    copy = app.with_name(f"{app.stem}-safe-mode-{setting.strip(chr(34))}.app")
+    copy = app.with_name(f"{app.stem}-safe-mode-{setting.replace(chr(34), chr(39))}.app")
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(app, copy, symlinks=True)
     copied = copy / binary.relative_to(app)
@@ -681,10 +689,10 @@ def run_safe_mode_test(target, binary, test):
         return None, None
 
 
-def run_all(tests, target, strip_names=False, show_diff=False, safe=False):
+def run_all(tests, target, strip_names=False, show_diff=False):
     """Run ``tests`` on ``target`` (test_targets), with names stripped if
-    ``strip_names``, the compiled runs in safe mode if ``safe`` (the caller
-    sets GDNC_SAFE_MODE); return {test: (status, reason)}."""
+    ``strip_names``, the compiled runs in the mode this process's
+    GDNC_SAFE_MODE chooses, or their default; return {test: (status, reason)}."""
     if not GDNC.exists():
         raise CheckFailed(f"{GDNC} not found; run tools/build_gdnc.py")
     # Emitting every test at once almost always works; only when it fails is
@@ -745,7 +753,8 @@ def run_all(tests, target, strip_names=False, show_diff=False, safe=False):
                 # The bridge reports at start-up, before the test that hangs
                 # (which its own run reports as timed out).
                 probe = subprocess.CompletedProcess(hung.cmd, None, *(text.decode(errors="replace") if isinstance(text, bytes) else text or "" for text in (hung.stdout, hung.stderr)))
-            problem = start_up_problem(probe.stdout, "on, from environment" if safe else None, safe)
+            mode = expected_mode()
+            problem = start_up_problem(probe.stdout, mode, safe=mode.startswith("on"))
             if problem is not None:
                 raise CheckFailed(f"{problem}\n{probe.stdout[-3000:]}\n{probe.stderr[-3000:]}")
 
@@ -822,6 +831,7 @@ def self_test():
     engine = "GDNC: bridge active\nGDNC: safe mode: on, from environment\nGDNC: native object IDs off (safe mode)\nGDNC: Arrays read through the engine (safe mode)\nGDNC: String methods by pointer (substr(), chr())\nGDNC: native script instance lookup off (safe mode)\n"
     assert start_up_problem(natives, None, False) is None and start_up_problem(natives, "off, from default", False) is None
     assert start_up_problem(engine, "on, from environment", True) is None
+    assert "is not \"on, from default\"" in start_up_problem(engine, "on, from default", True)
     assert "Arrays read through" in start_up_problem(engine, None, False)
     assert "is not \"on, from environment\"" in start_up_problem(natives, "on, from environment", True)
     for line in ("GDNC: Arrays read natively", "GDNC: native object IDs (Object::_instance_id at 16)", "GDNC: native object IDs off (ID not found)"):
@@ -927,17 +937,20 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--strip-names", action="store_true", help="compile with release name stripping")
     parser.add_argument("--release", action="store_true", help="release exports, names stripped")
-    parser.add_argument("--safe", action="store_true", help="the compiled runs in safe mode, but for the tests of turning it off, which are named; fails if a native path is on")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--safe", action="store_true", help="choose safe mode for the compiled runs, whatever the default; fails if a native path is on")
+    modes.add_argument("--fast", action="store_true", help="the compiled runs with safe mode off; fails if a native path is off")
     parser.add_argument("--diff", action="store_true", help="print how each failing test's runs differ")
     parser.add_argument("--target", choices=test_targets.TARGETS, default="host", help="where the tests run (tools/test_targets.py)")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
-    if args.safe:
+    os.environ.pop("GDNC_SAFE_MODE", None)  # Without --safe or --fast, the default is what is tested.
+    if args.safe or args.fast:
         if args.target != "host":
-            parser.error("--safe runs on the host only: other targets' games do not get this tool's environment")
-        os.environ["GDNC_SAFE_MODE"] = "1"  # Interpreted runs ignore it: their bridge is inactive.
+            parser.error("--safe and --fast run on the host only: other targets' games do not get this tool's environment")
+        os.environ["GDNC_SAFE_MODE"] = "1" if args.safe else "0"  # Interpreted runs ignore it: their bridge is inactive.
     args.strip_names = args.strip_names or args.release
     if args.target != "host" or args.release:
         # Its own folders, so targets can run at the same time (tools/regress.py).
@@ -949,7 +962,7 @@ def main():
         tests = find_tests(PROJECT)
         if args.only:
             tests = [test for test in tests if fnmatch.fnmatch(test, args.only)]
-        results = run_all(tests, test_targets.target(args.target, PROJECT, release=args.release), strip_names=args.strip_names, show_diff=args.diff, safe=args.safe)
+        results = run_all(tests, test_targets.target(args.target, PROJECT, release=args.release), strip_names=args.strip_names, show_diff=args.diff)
     except CheckFailed as failure:
         print(f"FAIL {failure}")
         return 1
@@ -963,10 +976,12 @@ def main():
     counts = {status: sum(1 for s, _ in results.values() if s == status) for status in ("PASS", "FAIL", "UNSUPPORTED")}
     print(f"pass {counts['PASS']} / fail {counts['FAIL']} / unsupported {counts['UNSUPPORTED']} of {len(results)}")
 
-    if args.safe:
-        off = [test for test, (_, _, mode) in SAFE_MODE_RUNS.items() if mode.startswith("off") and results.get(test, ("UNSUPPORTED",))[0] != "UNSUPPORTED"]
-        if off:
-            print(f"of these, {len(off)} ran with safe mode off, which they test: {', '.join(off)}")
+    if args.target == "host":
+        chosen, other = ("off", "on") if args.fast else ("on", "off")
+        others = [test for test, (_, _, mode) in SAFE_MODE_RUNS.items() if not mode.startswith(chosen) and results.get(test, ("UNSUPPORTED",))[0] != "UNSUPPORTED"]
+        if others:
+            print(f"of these, {len(others)} ran with safe mode {other}, which they test: {', '.join(others)}")
+    if args.safe or args.fast:
         args.update = False  # The baseline is the default mode's.
     if args.strip_names or set_aside_on(args.target):
         # Compared with the baseline, without the tests set aside.

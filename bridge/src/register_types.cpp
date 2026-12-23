@@ -51,7 +51,7 @@ static Ref<GDNCLoader> loader;
 static bool precision_matches = false;
 
 // Safe mode where neither the environment nor the project chooses it.
-static constexpr bool SAFE_MODE_DEFAULT = false;
+static constexpr bool SAFE_MODE_DEFAULT = true;
 
 // Sets gdnc::safe_mode, and returns what chose it: GDNC_SAFE_MODE in the
 // environment (1 or 0; anything else is ignored), so that one export can be

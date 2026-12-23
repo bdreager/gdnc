@@ -136,30 +136,32 @@ Compiled code takes shortcuts: where it knows how this engine lays out an
 Array, a String or an object, it reads and writes that memory itself
 instead of asking the engine. Safe mode turns those shortcuts off, and the
 engine is asked instead. The game computes the same results and stays
-compiled, only slower. Use it to tell whether a crash or a wrong value
-comes from a shortcut, or to ship a game without them.
+compiled, only slower. **It is on by default.** Turn it off to ship a game
+with the shortcuts, or to compare the two: a crash or a wrong value that
+only shows with it off comes from a shortcut. The
+[benchmarks](benchmarks.md) were measured with it off.
 
 Two switches choose it, read once when the game starts. The first that is
-set decides, and with neither it is off:
+set decides, and with neither it is on:
 
 1. The environment variable `GDNC_SAFE_MODE`: `1` for on, `0` for off.
    Anything else is ignored. The same export can be run both ways:
-   `GDNC_SAFE_MODE=1 ./game.x86_64`.
+   `GDNC_SAFE_MODE=0 ./game.x86_64`.
 2. The project setting `gdnc/safe_mode`, a boolean. Add it in the Project
    Settings, or in `project.godot`; exports made after that carry it:
 
    ```ini
    [gdnc]
 
-   safe_mode=true
+   safe_mode=false
    ```
 
    A value that is not a boolean, such as the text `"false"`, is ignored
-   with a warning. An override for a feature (`safe_mode.macos=true`) is
+   with a warning. An override for a feature (`safe_mode.macos=false`) is
    read only where the plain `safe_mode` is set too.
 
 With `--verbose` the game prints the mode and what chose it, such as
-`GDNC: safe mode: on, from project setting`, then a line for each
+`GDNC: safe mode: on, from default`, then a line for each
 shortcut, which says `(safe mode)` where that is why it is off.
 
 **Off in safe mode:** reading and writing the engine's own data for

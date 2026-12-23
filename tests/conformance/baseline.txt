@@ -292,6 +292,7 @@ PASS res://gdnc/rpc_config.gd
 PASS res://gdnc/safe_mode_environment.gd
 PASS res://gdnc/safe_mode_not_bool.gd
 PASS res://gdnc/safe_mode_setting.gd
+PASS res://gdnc/safe_mode_setting_off.gd
 PASS res://gdnc/scalar_conversions.gd
 PASS res://gdnc/script_argument_classes.gd
 PASS res://gdnc/script_cache_modes.gd
