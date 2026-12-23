@@ -211,10 +211,30 @@ bool ScriptEmitter::emit_value_operator(const IRAddress &p_target, Variant::Oper
 }
 
 // Whether `p_address` is typed with a builtin type a Variant stores on
-// the heap (String, Array, Dictionary...): held in a Variant, which
-// always holds that type.
+// the heap (String, Array, Dictionary...): held in a Variant, which holds
+// that type but for the values declared_type_check() tests for.
 bool ScriptEmitter::is_heap_builtin(const IRAddress &p_address) {
 	return kind_of(p_address.type) == Kind::VARIANT && p_address.type.kind == GDScriptDataType::BUILTIN && p_address.type.builtin_type != Variant::NIL && p_address.type.builtin_type != Variant::OBJECT;
+}
+
+// The test that heap-stored builtin `p_value` holds its static type, or an
+// empty String where it is sure to. The analyser does not convert the array
+// literals (or other expressions it folds late) inside a typed constant:
+// `const NAMES: Dictionary[int, PackedStringArray] = { 1: ["a"] }` holds an
+// Array, which `NAMES[key]` gives out as a PackedStringArray. The
+// interpreter converts it where it looks at the value's own type: as an
+// argument (GDScriptFunction::call()), or set by name.
+String ScriptEmitter::declared_type_check(const IRAddress &p_value) {
+	if (!is_heap_builtin(p_value) || is_typed_container(p_value.type)) {
+		return String(); // A typed container's elements are checked where it is assigned.
+	}
+	if (p_value.mode == Address::CONSTANT && !p_value.fold.is_valid() && p_value.constant.get_type() == p_value.type.builtin_type) {
+		return String();
+	}
+	if (p_value.mode == Address::FUNCTION_PARAMETER && param_unwritten(*function, param_position(p_value.slot))) {
+		return String(); // Converted when the function was called.
+	}
+	return vformat("gdnc::type_of(gdnc::as_variant(%s)) == %s", read(p_value), type_enum(p_value.type.builtin_type));
 }
 
 // An lvalue holding operand `p_address` natively, for the engine's

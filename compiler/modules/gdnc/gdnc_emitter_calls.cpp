@@ -83,6 +83,12 @@ String ScriptEmitter::property_storage(const MethodBind *p_bind, bool p_set, con
 	return exact ? String(Variant::get_type_name(type)) : String();
 }
 
+// Whether property_argument() declares `property_typed` for `p_value`,
+// which the call must test, and take the lookup by name where it is false.
+bool ScriptEmitter::tests_property_type(const IRAddress &p_value, Kind p_kind) {
+	return (is_native(p_kind) && kind_of(p_value.type) == Kind::VARIANT && !p_value.type.has_type()) || !declared_type_check(p_value).is_empty();
+}
+
 // The kind of the value setter `p_bind` takes (after an indexed
 // property's index).
 Kind ScriptEmitter::setter_kind(const MethodBind *p_bind) {
@@ -110,12 +116,19 @@ String ScriptEmitter::property_argument(const IRAddress &p_value, const String &
 		line(vformat("const %s direct = property_typed ? %s : %s;", p_storage, converted, zero_value(p_kind)));
 		return "&direct";
 	}
+	// A value of another type than its static one takes the lookup, as above.
+	const String check = declared_type_check(p_value);
+	if (!check.is_empty()) {
+		line(vformat("const bool property_typed = %s;", check));
+	}
 	if (p_storage == "StringName" && p_value.type.builtin_type == Variant::STRING) {
-		line(vformat("const StringName direct(*gdnc::internal_value<String>(gdnc::as_variant(%s)));", read(p_value)));
+		const String name = vformat("StringName(*gdnc::internal_value<String>(gdnc::as_variant(%s)))", read(p_value));
+		line(vformat("const StringName direct = %s;", check.is_empty() ? name : vformat("property_typed ? %s : StringName()", name)));
 		return "&direct";
 	}
 	if (!is_native(value_kind)) {
-		return heap_argument(p_value, 0);
+		const String argument = heap_argument(p_value, 0);
+		return check.is_empty() ? argument : vformat("(property_typed ? %s : nullptr)", argument);
 	}
 	line(vformat("const %s direct = %s;", p_storage, p_kind == Kind::FLOAT && value_kind == Kind::INT ? vformat("static_cast<double>(%s)", read(p_value)) : read_native(p_value)));
 	return "&direct";
@@ -1433,9 +1446,10 @@ bool ScriptEmitter::object_value_check(const IRAddress &p_value, const GDScriptD
 // `p_args` can use its native entry point (has_native_entry()): each
 // argument already has its parameter's kind (or is an int for a float
 // parameter, converted as GDScript converts it), and a Variant argument
-// passes its parameter's check unchanged, as its static type shows or,
-// for an object parameter, as `r_guard` checks at run time (the MethodFn's
-// own check: the object may have been freed). Otherwise the MethodFn
+// passes its parameter's check unchanged, as its static type shows or as
+// `r_guard` checks at run time (the MethodFn's own check: an object may
+// have been freed, a builtin may not hold its static type, as
+// declared_type_check() says). Otherwise the MethodFn
 // checks and converts the arguments, and reports a bad one.
 bool ScriptEmitter::native_call_possible(int p_owner, int p_function, const Vector<IRAddress> &p_args, String &r_guard) {
 	if (!has_native_entry(p_owner, p_function)) {
@@ -1469,6 +1483,9 @@ bool ScriptEmitter::native_call_possible(int p_owner, int p_function, const Vect
 		} else if (param.kind == GDScriptDataType::BUILTIN) {
 			if (!same_builtin_type(p_args[i].type, param)) {
 				return false;
+			}
+			if (const String check = declared_type_check(p_args[i]); !check.is_empty()) {
+				guards.push_back(check);
 			}
 		} else if (from != Kind::VARIANT) {
 			return false;

@@ -428,6 +428,7 @@ class ScriptEmitter {
 	static String inline_operator(Variant::Operator p_op, Variant::Type p_left, Variant::Type p_right, const String &p_a, const String &p_b);
 	bool emit_value_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress *p_right);
 	bool is_heap_builtin(const IRAddress &p_address);
+	String declared_type_check(const IRAddress &p_value);
 	String operand_storage(const IRAddress &p_address, bool p_heap, const String &p_name);
 	static String plain_field(Variant::Type p_type, const StringName &p_name);
 	bool emit_value_member(const IROp &p_op, bool p_set);
@@ -457,6 +458,7 @@ class ScriptEmitter {
 	static bool takes_heap_result(const IRAddress &p_target, Variant::Type p_type);
 	String property_storage(const MethodBind *p_bind, bool p_set, const IRAddress &p_value);
 	String property_argument(const IRAddress &p_value, const String &p_storage, Kind p_kind);
+	bool tests_property_type(const IRAddress &p_value, Kind p_kind);
 	static Kind setter_kind(const MethodBind *p_bind);
 	bool emit_untyped_field(const IROp &p_op);
 	bool is_object_argument(const IRAddress &p_arg, const PropertyInfo &p_info) const;

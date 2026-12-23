@@ -59,7 +59,7 @@ bool ScriptEmitter::open_native_property(const StringName &p_class, const String
 		const String set = vformat("gdnc::%s%s)", call, argument);
 		if (storage == "GDExtensionObjectPtr") {
 			line(vformat("if (!(gdnc::object_argument(gdnc::as_variant(%s), direct) && %s)) {", read(p_value), set));
-		} else if (is_native(kind) && kind_of(p_value.type) == Kind::VARIANT && !p_value.type.has_type()) {
+		} else if (tests_property_type(p_value, kind)) {
 			line(vformat("if (!(property_typed && %s)) {", set));
 		} else {
 			line(vformat("if (!%s) {", set));
@@ -124,8 +124,8 @@ StringName ScriptEmitter::engine_class_of(const GDScriptDataType &p_type) {
 // interpreter's GET_NAMED/SET_NAMED: a GDExtension's lookup by name
 // crosses into the engine and back, which made such code slower than
 // interpreted. A set is direct only for a value of the member's exact
-// builtin type or typed container type, which needs no conversion or check
-// (GDScriptInstance::set() converts any other), or an
+// builtin type (declared_type_check()) or typed container type, which needs
+// no conversion (GDScriptInstance::set() converts any other), or an
 // object passing the check the set by name makes (object_value_check()).
 // Returns false, emitting nothing, where it does not apply.
 bool ScriptEmitter::emit_compiled_member(const IROp &p_op, bool p_set) {
@@ -145,6 +145,9 @@ bool ScriptEmitter::emit_compiled_member(const IROp &p_op, bool p_set) {
 		const bool container = is_typed_container(member->type) && same_builtin_type(value.type, member->type);
 		if (!untyped && !exact && !container && !(kind_of(value.type) == Kind::VARIANT && object_value_check(value, member->type, check))) {
 			return false;
+		}
+		if (exact) {
+			check = declared_type_check(value);
 		}
 	}
 	Vector<String> classes;
@@ -777,8 +780,8 @@ bool ScriptEmitter::emit_member_direct(const IROp &p_op, bool p_set) {
 		emit_member_lookup(p_op, true);
 		depth--;
 		line("}");
-	} else if (p_set && is_native(kind) && kind_of(value.type) == Kind::VARIANT && !value.type.has_type()) {
-		// An untyped value of another type takes the lookup, which
+	} else if (p_set && tests_property_type(value, kind)) {
+		// A value of another type takes the lookup, which
 		// converts or reports it.
 		line(vformat("const void *args[] = { %s%s };", index_argument, property_argument(value, storage, kind)));
 		line("if (property_typed) {");
