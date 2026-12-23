@@ -355,10 +355,20 @@ func _ready() -> void:
 	for entry: Dictionary in ProjectSettings.get_global_class_list():
 		names.append(entry["class"])
 	print(names)
+	# The files left for the scripts, as a game that lists them finds them, and
+	# what the engine's loaders answer about each.
+	print(DirAccess.get_files_at("res://"))
+	print(ResourceLoader.list_directory("res://"))
+	for script: String in ["res://main.gd", "res://uses_shipped.gd", "res://upper.GD"]:
+		print(script, " ", ResourceLoader.exists(script), " ", ResourceLoader.get_dependencies(script))
+	print(load("res://uses_shipped.gd").new().value(), " ", load("res://upper.GD").new().value())
 	print(Shipped.new().value(), " ", get_node_or_null("/root/Toolbox"))
 	get_tree().quit()
 """,
     "shipped.gd": "class_name Shipped\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
+    "uses_shipped.gd": 'extends RefCounted\n\nconst SHIPPED = preload("res://shipped.gd")\n\n\nfunc value() -> int:\n\treturn SHIPPED.new().value() + 1\n',
+    # Godot's export leaves this one as it is, where it turns each `.gd` into a `.gdc`.
+    "upper.GD": "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 9\n",
     "tools/helper.gd": "class_name Helper\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 1\n",
     "tools/toolbox.gd": "extends Node\n",
     "tools/broken.gd": "extends Node\n\nfunc broken(:\n",
@@ -386,7 +396,8 @@ func _initialize() -> void:
 
 
 def check_excluded_scripts():
-    """Scripts an export preset leaves out, or in a folder the editor skips (another project's), are neither
+    """A compiled export holds the same files for its scripts as the interpreted export of the same preset, and the engine's loaders answer the same about them.
+    Scripts an export preset leaves out, or in a folder the editor skips (another project's), are neither
     compiled nor in the game: a broken one does not fail the export, loading one fails as in the interpreted export of the same preset, with the same output and errors,
     and a shipped script that needs one fails the export with the interpreter's error for it."""
     project = EXPORTS / "Excluding"
@@ -427,6 +438,8 @@ def check_excluded_scripts():
             if marker not in output:
                 raise CheckFailed(f"{preset}: expected {marker} in the exported game\n{result.stdout}")
             output.remove(marker)
+            if preset == "Compiled":
+                expect_no_sources(next(app.glob("Contents/Resources/*.pck")))
             runs[preset] = (output, [message for message in messages if not message.startswith("ERROR: Error loading resource:")])
         if runs["Compiled"] != runs["Interpreted"]:
             raise CheckFailed(f"excluded-scripts: the compiled export differs from the interpreted one\ninterpreted: {runs['Interpreted']}\ncompiled: {runs['Compiled']}")

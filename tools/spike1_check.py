@@ -221,18 +221,19 @@ def export(preset, app, project=PROJECT, release=False):
 
 
 def expect_no_sources(pck, main_scene=True, remaps=True):
-    """Fail if the exported pack ``pck`` contains a GDScript source (a .gd or .gdc file, or a built-in script's), lists no script as .gd.remap (with ``remaps``), or (with ``main_scene``) lacks main.tscn."""
-    listing = run([sys.executable, str(REPO / "tools" / "pck_ls.py"), str(pck)])
+    """Fail if the exported pack ``pck`` contains a GDScript source (a .gd file, a .gdc file that is not empty, or a built-in script's), lists no script as .gd.remap (with ``remaps``), or (with ``main_scene``) lacks main.tscn."""
+    listing = run([sys.executable, str(REPO / "tools" / "pck_ls.py"), "--sizes", str(pck)])
     if listing.returncode != 0:
         raise CheckFailed(f"pck_ls failed\n{listing.stderr}")
-    entries = listing.stdout.splitlines()
-    sources = [entry for entry in entries if entry.endswith((".gd", ".gdc"))]
+    files = [line.split("\t", 1) for line in listing.stdout.splitlines()]
+    entries = [name for _, name in files]
+    sources = [name for size, name in files if name.endswith(".gd") or name.endswith(".gdc") and int(size)]
     if sources:
         raise CheckFailed("export contains GDScript sources: " + ", ".join(sources))
     # A built-in script's source, in a text or binary scene or resource.
     if b"script/source" in Path(pck).read_bytes():
         raise CheckFailed("export contains the source of a built-in script")
-    # As GDScript's export does, each script is listed as `x.gd.remap` (here back to itself).
+    # As GDScript's export does, each script is listed as `x.gd.remap` (here to an empty `x.gdc`).
     if remaps and not any(entry.endswith(".gd.remap") for entry in entries):
         raise CheckFailed("export lists no compiled script as .gd.remap")
     if main_scene and not any("main.tscn" in entry for entry in entries):

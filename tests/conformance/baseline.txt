@@ -296,6 +296,7 @@ PASS res://gdnc/scalar_conversions.gd
 PASS res://gdnc/script_argument_classes.gd
 PASS res://gdnc/script_cache_modes.gd
 PASS res://gdnc/script_constant_map.gd
+PASS res://gdnc/script_dependencies.gd
 PASS res://gdnc/script_extension_case.gd
 PASS res://gdnc/script_hooks_per_level.gd
 PASS res://gdnc/script_member_access.gd

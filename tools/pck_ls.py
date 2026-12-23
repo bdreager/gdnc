@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """List the file entries in a standalone Godot 4 PCK file (format v3 or v4).
 
-GDNC uses this to prove that a compiled export contains no GDScript sources.
+GDNC uses this to prove that a compiled export contains no GDScript sources:
+the `.gdc` files it holds are empty, which --sizes shows (each line is then
+the file's size in bytes, a tab and its path).
 
 Usage:
-    python3 tools/pck_ls.py path/to/game.pck
+    python3 tools/pck_ls.py [--sizes] path/to/game.pck
 
 Only unencrypted, standalone (not embedded in an executable) packs are
 supported. The layout follows PackedSourcePCK::try_open_pack() in
@@ -26,7 +28,7 @@ def read(fmt, f):
 
 
 def list_entries(path):
-    """Return the paths stored in the PCK at ``path``, skipping removal markers."""
+    """Return the (path, size) of each file stored in the PCK at ``path``, skipping removal markers."""
     with open(path, "rb") as f:
         (magic,) = read("I", f)
         if magic != PACK_HEADER_MAGIC:
@@ -45,22 +47,26 @@ def list_entries(path):
             (length,) = read("I", f)
             # Paths are padded with NUL bytes to a 4-byte boundary.
             name = f.read(length).rstrip(b"\0").decode("utf-8")
-            _offset, _size, _md5, entry_flags = read("QQ16sI", f)
+            _offset, size, _md5, entry_flags = read("QQ16sI", f)
             if not entry_flags & PACK_FILE_REMOVAL:
-                entries.append(name)
+                entries.append((name, size))
         return entries
 
 
 def main():
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    sizes = "--sizes" in args
+    if sizes:
+        args.remove("--sizes")
+    if len(args) != 1:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
-        entries = list_entries(sys.argv[1])
+        entries = list_entries(args[0])
     except (OSError, ValueError, struct.error) as error:
         print(f"pck_ls: {error}", file=sys.stderr)
         return 1
-    print("\n".join(entries))
+    print("\n".join(f"{size}\t{name}" if sizes else name for name, size in entries))
     return 0
 
 

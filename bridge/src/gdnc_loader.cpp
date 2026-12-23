@@ -89,9 +89,10 @@ void remove_builtin_overlay() {
 
 } // namespace gdnc
 
-// The path a script is known by in the project. When a `.gd` source is
-// exported, Godot remaps it to a tokenised `.gdc` file and passes the remapped
-// path as `p_path`; `p_original_path` is still the `.gd` path.
+// The path a script is known by in the project. An export remaps each `.gd`
+// script to a `.gdc` file (an empty one where GDNC compiled it), and Godot
+// passes the remapped path as `p_path`; `p_original_path` is still the `.gd`
+// path.
 static String script_path(const String &p_path, const String &p_original_path) {
 	return p_original_path.is_empty() ? p_path : p_original_path;
 }
@@ -122,8 +123,10 @@ String GDNCLoader::_get_resource_type(const String &p_path) const {
 	return _recognize_path(p_path, StringName()) ? "GDNCScript" : "";
 }
 
+// The engine asks with the remapped path only (ResourceLoader::exists()): for
+// an exported script its `.gdc`, which has no class of its own but is a file.
 bool GDNCLoader::_exists(const String &p_path) const {
-	return gdnc::find_class(p_path) != nullptr;
+	return _recognize_path(p_path, StringName());
 }
 
 Variant GDNCLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {

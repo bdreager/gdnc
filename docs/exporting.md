@@ -42,10 +42,12 @@ default; the others are below. With it on, the export:
    exported game;
 4. leaves every `.gd` file out. The scripts' `class_name` entries and UIDs
    stay, so `ProjectSettings.get_global_class_list()` and `uid://`
-   references work as in an interpreted export. In their place it leaves a
-   `.gd.remap` file for each script, as GDScript's own export does, so a
-   game that lists its scripts with `DirAccess` (test runners, mod
-   loaders) finds the same names;
+   references work as in an interpreted export. In their place it leaves
+   the files GDScript's own export does, a `.gd.remap` for each script and
+   the `.gdc` it names, so a game that lists its scripts with `DirAccess`
+   (test runners, mod loaders) finds the same names. The `.gdc` files are
+   empty (`python3 tools/pck_ls.py --sizes game.pck` shows it), so load a
+   script by its `.gd` path: loading `x.gdc` by that name fails;
 5. compiles built-in scripts (scripts saved inside a scene or resource
    rather than as a `.gd` file) with the rest, and replaces each with its
    compiled class, without its source, while Godot's export customizes the

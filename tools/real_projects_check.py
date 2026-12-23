@@ -201,9 +201,10 @@ def interpreted_presets(original):
 
 
 def expect_sources(pck):
-    """Fail unless the exported pack ``pck`` holds GDScript: an interpreted export left compiled would be timed against itself."""
-    listing = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "pck_ls.py"), str(pck)], capture_output=True, text=True)
-    if not any(entry.endswith((".gd", ".gdc")) for entry in listing.stdout.splitlines()):
+    """Fail unless the exported pack ``pck`` holds GDScript (a compiled one's .gdc files are empty): an interpreted export left compiled would be timed against itself."""
+    listing = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "pck_ls.py"), "--sizes", str(pck)], capture_output=True, text=True)
+    entries = [line.split("\t", 1) for line in listing.stdout.splitlines()]
+    if not any(int(size) and name.endswith((".gd", ".gdc")) for size, name in entries):
         raise CheckFailed(f"the interpreted export holds no GDScript: it was compiled\n{listing.stdout}{listing.stderr}")
 
 
