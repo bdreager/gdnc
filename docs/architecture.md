@@ -214,8 +214,8 @@ adds their lines to the `.gdextension` (`add_export_libraries()` in
    simulator builds as one `.xcframework`.
 5. **Package.** Godot's own export ships the library. GDNC's export plugin
    drops the `.gd` files (leaving an empty `.gdc` and the `.gd.remap` naming
-   it for each, the names GDScript's own export leaves, for whatever lists
-   or opens them), replaces built-in scripts with stand-ins, and adds the
+   it for each, for whatever lists or opens them; docs/exporting.md has the
+   exceptions), replaces built-in scripts with stand-ins, and adds the
    `gdnc` feature tag.
 6. **Run.** The game loads the library. The bridge registers each
    `ClassInfo`, and its loader serves a compiled `GDNCScript` wherever a

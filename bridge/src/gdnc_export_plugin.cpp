@@ -290,14 +290,15 @@ void GDNCExportPlugin::_export_file(const String &p_path, const String &p_type, 
 		}
 	}
 	if (p_path.get_extension().to_lower() == "gd") { // Every script compile_project() found, in any case.
-		// Left out; in its place the files GDScript's own export leaves
-		// (GDScriptExportPlugin), with nothing in them: `x.gdc`, and the
-		// `x.gd.remap` naming it that Godot adds, or a script named in
-		// another case under its own name. This library's loader serves the
-		// script, but the engine also asks GDScript's loader, which opens
-		// the file, for a script's dependencies
-		// (ResourceLoader::get_dependencies()), and a game may list its
-		// scripts with DirAccess (test runners, mod loaders).
+		// Left out; in its place the files GDScript's own export leaves when
+		// it writes binary tokens (GDScriptExportPlugin), with nothing in
+		// them: `x.gdc`, and the `x.gd.remap` naming it that Godot adds, or a
+		// script named in another case under its own name. (GDScript's leaves
+		// a script of no bytes, and in Text mode every script, as it is.)
+		// This library's loader serves the script, but the engine also asks
+		// GDScript's loader, which opens the file, for a script's
+		// dependencies (ResourceLoader::get_dependencies()), and a game may
+		// list its scripts with DirAccess (test runners, mod loaders).
 		skip();
 		const bool remapped = p_path.get_extension() == "gd";
 		add_file(remapped ? p_path.get_basename() + String(".gdc") : p_path, PackedByteArray(), remapped);

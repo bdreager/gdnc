@@ -361,6 +361,8 @@ func _ready() -> void:
 	print(ResourceLoader.list_directory("res://"))
 	for script: String in ["res://main.gd", "res://uses_shipped.gd", "res://upper.GD"]:
 		print(script, " ", ResourceLoader.exists(script), " ", ResourceLoader.get_dependencies(script))
+	# GDScript's loader answers exists() for GDNC's, except for a type only GDNC's takes.
+	print(ResourceLoader.exists("res://uses_shipped.gd", "GDNCScript") == ProjectSettings.get_setting("gdnc/compiled"))
 	# The `.gdc` file loaded by its own name: listed so, then as the remap names it.
 	var remap := ConfigFile.new()
 	print(remap.load("res://uses_shipped.gd.remap"))
@@ -403,7 +405,7 @@ func _initialize() -> void:
 
 
 def check_excluded_scripts():
-    """A compiled export holds the same files for its scripts as the interpreted export of the same preset, and the engine's loaders answer the same about them.
+    """A compiled export lists the same files for this project's scripts as the interpreted export (binary tokens) of the same preset, and the engine's loaders answer the same about them.
     Scripts an export preset leaves out, or in a folder the editor skips (another project's), are neither
     compiled nor in the game: a broken one does not fail the export, loading one fails as in the interpreted export of the same preset, with the same output and errors,
     and a shipped script that needs one fails the export with the interpreter's error for it."""
