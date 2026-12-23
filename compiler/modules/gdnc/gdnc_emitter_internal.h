@@ -607,6 +607,7 @@ class ScriptEmitter {
 	String index_failure(const String &p_base, const String &p_index, const IRAddress &p_value, bool p_set);
 	bool emit_value_index(const IRAddress &p_base, const IRAddress &p_index, const IRAddress &p_value, bool p_set);
 	bool emit_keyed(const IROp &p_op, bool p_set);
+	bool emit_keyed_lookup(const IROp &p_op, bool p_set);
 
 	// Member templates, defined here for the files that call them.
 
