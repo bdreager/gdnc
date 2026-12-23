@@ -2,9 +2,12 @@
 # with: the analyser converts neither an array literal nor a subscript inside
 # the constant, so NAMES[key] is an Array typed PackedStringArray, and
 # TEXTS[key] a StringName typed String. The interpreter converts one where it
-# checks a value's own type: passed to a function, or set on another object
-# or in an engine property. (A loop over NAMES[key] itself, or a method called
-# on it, is not here: the interpreter reads the Array as a packed array.)
+# checks a value's own type. Here: passed to a script's function, or set on
+# another object or in an engine property. The typed_constant_* tests beside
+# this one have the calls, indexes and operators that go by a value's own type.
+# (A loop over NAMES[key] itself, or a call with every argument given and typed
+# and no Variant parameter, is in none of them: the interpreter goes by the
+# declared type there and reads the Array as a packed array.)
 const NAMES: Dictionary[int, PackedStringArray] = { 1: ["apple", "pear", "plum"] }
 const POINTS: Dictionary[int, PackedVector2Array] = { 1: [Vector2(1, 2), Vector2(3, 4), Vector2(5, 6)] }
 const TEXTS: Dictionary[int, String] = { 1: [&"apple"][0] }
