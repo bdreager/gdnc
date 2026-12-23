@@ -125,6 +125,10 @@ def check_report():
     # must not ready them: an autoload's thread hung exports (issue #7).
     if "GameState ready" in report.stdout + report.stderr:
         raise CheckFailed(f"report: the compiler ran the GameState autoload's _ready\n{report.stdout}\n{report.stderr}")
+    # main.tscn's headers name scenes by ID (`instance=ExtResource("2")`): finding its built-in
+    # scripts must not load an ID as a path.
+    if "Resource file not found" in report.stdout + report.stderr:
+        raise CheckFailed(f"report: the compiler loaded a header's resource ID as a path\n{report.stdout}\n{report.stderr}")
     strict = gdnc_command(PROJECT, "emit-all", "--strict", str(EMIT_DIR.parent / "phase3-strict"))
     if strict.returncode != 1 or "untyped variable 'maybe'" not in strict.stderr + strict.stdout or "[strict]" not in strict.stderr + strict.stdout:
         raise CheckFailed(f"report: strict mode did not refuse untyped code (exit code {strict.returncode})\n{strict.stdout}\n{strict.stderr}")

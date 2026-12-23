@@ -445,6 +445,20 @@ int skip_string_or_comment(const String &p_text, int p_at) {
 	return p_at;
 }
 
+// Reads past a header's reference to a resource (`ExtResource("1")`), its
+// opening parenthesis read, and leaves the value null: without a parser of
+// its own, VariantParser takes the ID for a path and loads it.
+Error skip_reference(void *, VariantParser::Stream *p_stream, Ref<Resource> &, int &r_line, String &r_error) {
+	VariantParser::Token token;
+	do {
+		const Error error = VariantParser::get_token(p_stream, token, r_line, r_error);
+		if (error != OK) {
+			return error;
+		}
+	} while (token.type != VariantParser::TK_PARENTHESIS_CLOSE && token.type != VariantParser::TK_EOF);
+	return token.type == VariantParser::TK_EOF ? ERR_FILE_CORRUPT : OK;
+}
+
 // The built-in GDScripts of the text scene or resource `p_text`, however its
 // headers are written: Godot's saver puts the type first and an ID in
 // quotes, but its loader takes any order, spacing and number IDs, as tools,
@@ -454,6 +468,10 @@ Vector<BuiltinScript> builtin_scripts_in(const String &p_text) {
 	if (!p_text.contains("\"GDScript\"")) {
 		return scripts;
 	}
+	VariantParser::ResourceParser references;
+	references.func = skip_reference;
+	references.ext_func = skip_reference;
+	references.sub_func = skip_reference;
 	const int length = p_text.length();
 	bool in_script = false; // In the section of the last of `scripts`.
 	for (int at = 0; at < length;) {
@@ -500,7 +518,7 @@ Vector<BuiltinScript> builtin_scripts_in(const String &p_text) {
 		VariantParser::Tag tag;
 		String error;
 		int line = 1;
-		in_script = VariantParser::parse_tag(&stream, line, error, tag) == OK && tag.name == "sub_resource" && tag.fields.has("type") && tag.fields.has("id") && String(tag.fields["type"]) == "GDScript";
+		in_script = VariantParser::parse_tag(&stream, line, error, tag, &references) == OK && tag.name == "sub_resource" && tag.fields.has("type") && tag.fields.has("id") && String(tag.fields["type"]) == "GDScript";
 		if (in_script) {
 			BuiltinScript script;
 			script.id = tag.fields["id"];
