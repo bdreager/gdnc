@@ -45,7 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from package_toolchain import package  # noqa: E402
-from spike1_check import EXPORTS, CheckFailed, app_binary, expect_no_sources, export, remove_exports  # noqa: E402
+from spike1_check import EXPORTS, CheckFailed, app_binary, expect_no_sources, export, remove_exports, script_sources  # noqa: E402
 
 TESTBEDS = Path(__file__).resolve().parent.parent.parent / "gdnc-testbeds"
 PORT = 24711  # away from the games' own ports, so a running game is not joined
@@ -202,10 +202,8 @@ def interpreted_presets(original):
 
 def expect_sources(pck):
     """Fail unless the exported pack ``pck`` holds GDScript (a compiled one's .gdc files are empty): an interpreted export left compiled would be timed against itself."""
-    listing = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "pck_ls.py"), "--sizes", str(pck)], capture_output=True, text=True)
-    entries = [line.split("\t", 1) for line in listing.stdout.splitlines()]
-    if not any(int(size) and name.endswith((".gd", ".gdc")) for size, name in entries):
-        raise CheckFailed(f"the interpreted export holds no GDScript: it was compiled\n{listing.stdout}{listing.stderr}")
+    if not script_sources(pck):
+        raise CheckFailed(f"the interpreted export {pck} holds no GDScript: it was compiled")
 
 
 def symbol_folders(game):

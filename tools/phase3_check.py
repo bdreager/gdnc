@@ -48,7 +48,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from spike1_check import CLI, EXPORTS, GDNC, GODOT, CheckFailed, app_binary, build_bridge, expect_in_output, expect_no_sources, expect_output, export, remove_exports, run, import_project  # noqa: E402
+from spike1_check import CLI, EXPORTS, GDNC, GODOT, CheckFailed, app_binary, build_bridge, expect_in_output, expect_no_sources, expect_output, export, remove_exports, run, script_sources, import_project  # noqa: E402
 from spike2_check import gdnc_command  # noqa: E402
 import godot_version  # noqa: E402
 import release_notes  # noqa: E402
@@ -438,8 +438,11 @@ def check_excluded_scripts():
             if marker not in output:
                 raise CheckFailed(f"{preset}: expected {marker} in the exported game\n{result.stdout}")
             output.remove(marker)
+            pck = next(app.glob("Contents/Resources/*.pck"))
             if preset == "Compiled":
-                expect_no_sources(next(app.glob("Contents/Resources/*.pck")))
+                expect_no_sources(pck)
+            elif sorted(script_sources(pck)) != ["main.gdc", "shipped.gdc", "upper.GD", "uses_shipped.gdc"]:
+                raise CheckFailed(f"excluded-scripts: the sources of the interpreted export were not all found\n{script_sources(pck)}")
             runs[preset] = (output, [message for message in messages if not message.startswith("ERROR: Error loading resource:")])
         if runs["Compiled"] != runs["Interpreted"]:
             raise CheckFailed(f"excluded-scripts: the compiled export differs from the interpreted one\ninterpreted: {runs['Interpreted']}\ncompiled: {runs['Compiled']}")

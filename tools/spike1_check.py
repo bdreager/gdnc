@@ -220,24 +220,34 @@ def export(preset, app, project=PROJECT, release=False):
     return result
 
 
-def expect_no_sources(pck, main_scene=True, remaps=True):
-    """Fail if the exported pack ``pck`` contains a GDScript source (a .gd file, a .gdc file that is not empty, or a built-in script's), lists no script as .gd.remap (with ``remaps``), or (with ``main_scene``) lacks main.tscn."""
+def pack_files(pck):
+    """The files of the exported pack ``pck``, as (size, path) pairs."""
     listing = run([sys.executable, str(REPO / "tools" / "pck_ls.py"), "--sizes", str(pck)])
     if listing.returncode != 0:
         raise CheckFailed(f"pck_ls failed\n{listing.stderr}")
-    files = [line.split("\t", 1) for line in listing.stdout.splitlines()]
-    entries = [name for _, name in files]
-    sources = [name for size, name in files if name.endswith(".gd") or name.endswith(".gdc") and int(size)]
+    lines = [line.split("\t", 1) for line in listing.stdout.splitlines()]
+    return [(int(size), name) for size, name in lines]
+
+
+def script_sources(pck):
+    """The paths of the script files with content in the exported pack ``pck``, .gd or .gdc in any case, as Godot takes them."""
+    return [name for size, name in pack_files(pck) if size and name.lower().endswith((".gd", ".gdc"))]
+
+
+def expect_no_sources(pck, main_scene=True, remaps=True):
+    """Fail if the exported pack ``pck`` contains a GDScript source (a script file that is not empty, or a built-in script's), lists no script as .gd.remap (with ``remaps``), or (with ``main_scene``) lacks main.tscn."""
+    entries = [name for _, name in pack_files(pck)]
+    sources = script_sources(pck)
     if sources:
         raise CheckFailed("export contains GDScript sources: " + ", ".join(sources))
     # A built-in script's source, in a text or binary scene or resource.
     if b"script/source" in Path(pck).read_bytes():
         raise CheckFailed("export contains the source of a built-in script")
-    # As GDScript's export does, each script is listed as `x.gd.remap` (here to an empty `x.gdc`).
+    # Each compiled `x.gd` is listed as `x.gd.remap` (docs/exporting.md).
     if remaps and not any(entry.endswith(".gd.remap") for entry in entries):
         raise CheckFailed("export lists no compiled script as .gd.remap")
     if main_scene and not any("main.tscn" in entry for entry in entries):
-        raise CheckFailed("pck listing looks wrong (no main scene):\n" + listing.stdout)
+        raise CheckFailed("pck listing looks wrong (no main scene):\n" + "\n".join(entries))
 
 
 def check_no_sources():
