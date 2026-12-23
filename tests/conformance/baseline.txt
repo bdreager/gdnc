@@ -234,6 +234,7 @@ PASS res://gdnc/native_array_reads.gd
 PASS res://gdnc/native_array_writes.gd
 PASS res://gdnc/native_arrays.gd
 PASS res://gdnc/native_class_value_threads.gd
+PASS res://gdnc/native_class_value_warnings.gd
 PASS res://gdnc/native_dictionary_reads.gd
 PASS res://gdnc/native_dictionary_string_keys.gd
 PASS res://gdnc/native_entry_arguments.gd
