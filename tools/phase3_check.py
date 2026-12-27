@@ -373,12 +373,17 @@ func _ready() -> void:
 		var named: Script = load(file)
 		print(named.resource_path, " ", named.can_instantiate(), " ", named.new().value() if named.can_instantiate() else null)
 	print(load("res://uses_shipped.gd").resource_path, " ", load("res://uses_shipped.gd") == load("res://uses_shipped.gdc"))
+	# One script object of that name, whatever the cache mode, and loading it leaves the `.gd` one's static variables alone.
+	load("res://uses_shipped.gd").count = 5
+	var id := load("res://uses_shipped.gdc").get_instance_id()
+	for mode: ResourceLoader.CacheMode in [ResourceLoader.CACHE_MODE_REPLACE, ResourceLoader.CACHE_MODE_REPLACE_DEEP, ResourceLoader.CACHE_MODE_IGNORE, ResourceLoader.CACHE_MODE_IGNORE_DEEP, ResourceLoader.CACHE_MODE_REUSE]:
+		print(mode, " ", ResourceLoader.load("res://uses_shipped.gdc", "", mode).get_instance_id() == id, " ", load("res://uses_shipped.gd").count)
 	print(load("res://uses_shipped.gd").new().value(), " ", load("res://upper.GD").new().value())
 	print(Shipped.new().value(), " ", get_node_or_null("/root/Toolbox"))
 	get_tree().quit()
 """,
     "shipped.gd": "class_name Shipped\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
-    "uses_shipped.gd": 'extends RefCounted\n\nconst SHIPPED = preload("res://shipped.gd")\n\n\nfunc value() -> int:\n\treturn SHIPPED.new().value() + 1\n',
+    "uses_shipped.gd": 'extends RefCounted\n\nconst SHIPPED = preload("res://shipped.gd")\n\nstatic var count := 0\n\n\nfunc value() -> int:\n\treturn SHIPPED.new().value() + 1\n',
     # Godot's export leaves this one as it is, where it turns each `.gd` into a `.gdc`.
     "upper.GD": "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 9\n",
     "tools/helper.gd": "class_name Helper\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 1\n",

@@ -158,14 +158,17 @@ Variant GDNCLoader::_load(const String &p_path, const String &p_original_path, b
 		// that lists its files or reads a `.gd.remap`. As interpreted, a
 		// script of its own beside the `.gd` one: the engine names a resource
 		// by the path it was asked for, so one for both would change names.
+		// The same one at every load, whatever the cache mode. One that ignores
+		// the cache does not reload it, as it would interpreted: that would set
+		// the `.gd` one's static variables afresh, which are the same here.
 		const String source = path.get_basename() + String(".gd");
-		if (gdnc::find_class(source) != nullptr) {
+		if (const gdnc::CompiledClass *source_class = gdnc::find_class(source)) {
 			const Ref<GDNCScript> loaded = ResourceLoader::get_singleton()->load(source);
-			Ref<GDNCScript> script;
-			script.instantiate();
-			if (loaded.is_valid()) { // Without a class if it failed to load.
+			Ref<GDNCScript> script = gdnc::gdc_script(source_class);
+			if (loaded.is_valid() && script->get_compiled_class() != loaded->get_compiled_class()) { // Without a class if it failed to load.
 				script->set_compiled_class(loaded->get_compiled_class());
 			}
+			script->take_over_path(path); // As GDScriptCache::get_full_script().
 			return script;
 		}
 	}

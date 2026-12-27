@@ -602,7 +602,22 @@ void intern_loaded_script(const ClassInfo *p_info, const Variant &p_script) {
 	}
 }
 
+Variant gdc_script(const CompiledClass *p_compiled) {
+	std::lock_guard<std::mutex> lock(compiled_scripts_mutex);
+	if (p_compiled->gdc_script.get_type() == Variant::NIL) {
+		Ref<GDNCScript> script;
+		script.instantiate();
+		p_compiled->gdc_script = script;
+	}
+	return p_compiled->gdc_script;
+}
+
 void release_scripts() {
+	if (registry != nullptr) {
+		for (const KeyValue<String, CompiledClass> &entry : *registry) {
+			entry.value.gdc_script = Variant();
+		}
+	}
 	if (compiled_scripts != nullptr) {
 		for (const KeyValue<const ClassInfo *, Variant *> &entry : *compiled_scripts) {
 			entry.key->interned_script.store(nullptr, std::memory_order_release);

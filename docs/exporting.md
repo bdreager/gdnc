@@ -48,7 +48,8 @@ default; the others are below. With it on, the export:
    `DirAccess` (test runners, mod loaders) finds the names it finds in an
    interpreted export with binary tokens, Godot's default, and either name
    loads the script (of one class: `x.gdc` shares its static variables with
-   `x.gd`, where interpreted each has its own). Two kinds differ: a script whose extension is in
+   `x.gd`, where interpreted each has its own, so loading `x.gdc` with
+   `CACHE_MODE_IGNORE` does not reset them). Two kinds differ: a script whose extension is in
    another case (`x.GD`) is left empty under its own name, without a remap,
    as Godot leaves it whole; and Godot leaves a `.gd` file of no bytes as
    it is, where this export makes an `x.gdc` of it too.

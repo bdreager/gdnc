@@ -285,6 +285,8 @@ struct CompiledClass {
 	mutable uint8_t static_init_state = 0;
 	// Loaded, by the resource loader or as a dependency (first_load()).
 	mutable bool loaded = false;
+	// See gdc_script(); under the mutex of the scripts' table.
+	mutable godot::Variant gdc_script;
 	// `methods` and `properties` again, keyed by each name's identity
 	// (name_id()), for the calls the engine makes into scripts: hashing or
 	// comparing a godot-cpp StringName is an engine call each, looking up an
@@ -466,8 +468,14 @@ const godot::Variant *intern_compiled_script(const ClassInfo *p_info);
 // load of the same path then would fail ("Error loading resource").
 void intern_loaded_script(const ClassInfo *p_info, const godot::Variant &p_script);
 
-// Releases the scripts intern_compiled_script() created. Call at the start
-// of deinitialisation, while the script language still exists.
+// The GDNCScript of the `.gdc` file an export remaps the script to, made on
+// first use, without its class, and kept until release_scripts().
+// GDScriptCache keeps the one script of every path it was asked for too.
+godot::Variant gdc_script(const CompiledClass *p_compiled);
+
+// Releases the scripts intern_compiled_script() and gdc_script() created.
+// Call at the start of deinitialisation, while the script language still
+// exists.
 void release_scripts();
 
 // Frees the registry. Call during deinitialisation, while StringNames can
