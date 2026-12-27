@@ -557,6 +557,6 @@ Builds must not lock up the computer: an export leaves the editor and the rest o
 | Cross-platform builds, macOS signing                       | Medium    | Bundled cross-toolchain; games signed via Godot's export; Apple Developer ID for the `gdnc` tool |
 | Source protection overestimated                            | Medium    | §7 measures; documented limits                     |
 | Third-party addons using unsupported features              | Medium    | Addons compiled like project code; clear errors    |
-| Engine code GDNC copies, or engine memory it reads, changes in a Godot release | Medium | `tools/mirror_check.py` watches each copied snippet; native layouts are checked at load, with the engine's path as fallback, and `conformance.py` fails on any fallback |
+| Engine code GDNC copies, or engine memory it reads, changes in a Godot release | Medium | `tools/mirror_check.py` watches each copied snippet; native layouts are checked at load, with the engine's path as fallback, and `conformance.py --fast` fails on any fallback (safe mode, the default, has every native path off) |
 
 **Mods:** resolved, see §7.1.
