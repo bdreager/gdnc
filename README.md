@@ -31,7 +31,9 @@ GDNC 1.0 targets Godot 4.8 stable.
   that hold one type, as code often has them, 3.0–250×), and engine-heavy code
   1.4–2.2×, since most of its time is spent in the engine. Web exports have
   [their own figures](docs/benchmarks.md#web-exports): the same matches run
-  5.3× faster there.
+  5.3× faster there. All of this was measured with
+  [safe mode](docs/exporting.md#safe-mode) off; it is on by default, and
+  slower.
 - **Nothing new to learn.** No annotations, no special subset, no changes
   to your scripts. You write, run and debug GDScript as usual: F5 still
   runs interpreted, with hot reload.
