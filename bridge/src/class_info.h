@@ -148,9 +148,9 @@ struct ClassInfo {
 	// by ensure_static_init().
 	void (*static_init)() = nullptr;
 	// Gives each static variable of a builtin type its type's empty value
-	// (a typed container's typed), as GDScript::_static_default_init(), for
-	// a script whose static initialisation never runs (skip_static_init()),
-	// or nullptr if it has none such.
+	// (a typed container's typed), as GDScript::_static_default_init(),
+	// before static_init or where that never runs (skip_static_init()), or
+	// nullptr if it has none such.
 	void (*static_default)() = nullptr;
 	// Computes the script's folded int, float and bool constants whose
 	// value depends on the machine, into globals that its code reads, or
@@ -195,6 +195,11 @@ struct ClassInfo {
 	// among them, "R" then the path of each resource the script preloads,
 	// which GDScript's analyser loads as the script loads (print_load_errors()).
 	std::vector<const char *> load_errors;
+	// Computes the constants GDScript's analyser reads from the scripts of
+	// preloaded resources (`const SPEED = DATA.speed`), once, as the script
+	// loads: later code may change the resource, not the constant. nullptr
+	// if there are none.
+	void (*load_folded)() = nullptr;
 	// intern_compiled_script()'s answer once known (never in the generated
 	// initialiser): read without its lock, as code creating typed Arrays or
 	// lambdas asks for it often. release_scripts() clears it.
@@ -283,6 +288,7 @@ struct CompiledClass {
 	std::vector<godot::String> property_list_hints;
 	// See ensure_static_init(): 0 not started, 1 running, 2 done; under its mutex.
 	mutable uint8_t static_init_state = 0;
+	mutable bool statics_defaulted = false; // default_statics() ran.
 	// Loaded, by the resource loader or as a dependency (first_load()).
 	mutable bool loaded = false;
 	// See gdc_script(); under the mutex of the scripts' table.
@@ -387,8 +393,9 @@ inline const CompiledClass *base_of(const CompiledClass *p_compiled) {
 // dependencies, as the interpreter does when it loads a script. Called by
 // the loader whenever a compiled script is loaded. In a cycle of scripts
 // referring to each other, the one loaded first initialises last, and the
-// others may see its statics still zero (the interpreter's order differs
-// there too: it depends on which reference compiles first).
+// others see its statics at their types' empty values. The order is the one
+// recorded for the way the game starts (load_as_started() in
+// gdnc_compiler.cpp).
 void ensure_static_init(const CompiledClass *p_compiled);
 
 // Marks the script loaded; false if it was already. As
@@ -403,7 +410,8 @@ bool already_loaded(const CompiledClass *p_compiled);
 // Prints what Godot printed compiling the script (ClassInfo::load_errors),
 // as it does each time it loads or reloads it; with `p_preload` (its first
 // load), loading its preloaded resources among them, as GDScript's analyser
-// does. Later compiles find them loaded: they are kept.
+// does, then reading the constants it folds from them
+// (ClassInfo::load_folded). Later compiles find them loaded: they are kept.
 void print_load_errors(const CompiledClass *p_compiled, bool p_preload = false);
 
 // GDScriptCache::finish_compiling() for a script loading for the first time:

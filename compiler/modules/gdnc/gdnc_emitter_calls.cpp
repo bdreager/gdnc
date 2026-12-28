@@ -380,12 +380,6 @@ bool ScriptEmitter::emit_call_builtin_type_static(const IROp &p_op) {
 	return true;
 }
 
-// An engine utility function (print, floor, lerp...) through godot-cpp.
-// The interpreter's argument checks, in debug builds, for an engine
-// utility call it does not validate at compile time (write_call_utility()
-// in gdscript_byte_codegen.cpp: a variadic function, or arguments not all
-// of the declared builtin types); gdnc::utility_argument_error() has the
-// checks. Calls through GDExtension report no errors of their own.
 // Typed ints and floats pass every check of the functions taking Variants
 // (variant_utility_checks(), watched: utility_check_*) but lerp()'s, which
 // wants its first two of one type; and any typed parameter's.
@@ -409,6 +403,11 @@ static bool numbers_pass_check(const Vector<IRAddress> &p_args, const String &p_
 	return p_name != "lerp" || p_args[0].type.builtin_type == p_args[1].type.builtin_type;
 }
 
+// The interpreter's argument checks, in debug builds, for an engine
+// utility call it does not validate at compile time (write_call_utility()
+// in gdscript_byte_codegen.cpp: a variadic function, or arguments not all
+// of the declared builtin types); gdnc::utility_argument_error() has the
+// checks. Calls through GDExtension report no errors of their own.
 void ScriptEmitter::emit_utility_argument_check(const IROp &p_op, const String &p_name) {
 	const Vector<IRAddress> &args = list(p_op, "args");
 	// As write_call_utility() decides (watched: codegen_write_call_utility):
@@ -692,6 +691,7 @@ bool ScriptEmitter::emit_decimal_length(int p_start) {
 	return true;
 }
 
+// An engine utility function (print, floor, lerp...) through godot-cpp.
 bool ScriptEmitter::emit_call_utility(const IROp &p_op) {
 	const String name = text(p_op, "function");
 	for (int i = 0; i < name.length(); i++) {
@@ -998,19 +998,18 @@ bool ScriptEmitter::emit_devirtualized_call(const IROp &p_op, const String &p_na
 	}
 	line("{");
 	depth++;
+	line("#ifndef DEBUG_ENABLED");
 	line(vformat("void *callee = gdnc::compiled_self(gdnc::as_variant(%s));", read(base)));
 	line("const int32_t callee_class = callee != nullptr ? static_cast<gdnc::InstanceHeader *>(callee)->gdnc_class : -1;");
-	line("#ifdef DEBUG_ENABLED");
-	line("if (false) {");
-	line("#else");
 	line(vformat("if (%s) {", String(" || ").join(classes)));
-	line("#endif");
 	depth++;
 	if (!emit_resolved_call(p_op, declared, "callee", true)) {
 		return false;
 	}
 	depth--;
-	line("} else {");
+	line("} else");
+	line("#endif");
+	line("{");
 	depth++;
 	emit_dynamic_call(p_op, p_name);
 	depth--;
@@ -1087,12 +1086,7 @@ bool ScriptEmitter::emit_dynamic_call(const IROp &p_op, const String &p_name) {
 	line(vformat("%s.callp(%s, %s, %d, ret.get(), call_error);", receiver, cached_name(p_name), arguments, list(p_op, "args").size()));
 	// A static function of a compiled script held as a value.
 	line(vformat("if (call_error.error == GDEXTENSION_CALL_ERROR_INVALID_METHOD) { gdnc::call_script_static(%s, %s, %s, %d, ret.get(), call_error); }", receiver, cached_name(p_name), arguments, list(p_op, "args").size()));
-	line("if (call_error.error != GDEXTENSION_CALL_OK) {");
-	depth++;
-	// Release: OPCODE_CALL goes on with the call's value.
-	line(fail_runtime_or(vformat("gdnc::call_failure(call_error, %s, %s, %s, %d, ret.get())", cached_name(p_name), receiver, arguments, list(p_op, "args").size()), ""));
-	depth--;
-	line("}");
+	// Before the call's own error, as OPCODE_CALL_RETURN checks them.
 	if (!void_check.is_empty()) {
 		line("#ifdef DEBUG_ENABLED");
 		line(vformat("if (%s) {", void_check));
@@ -1102,6 +1096,12 @@ bool ScriptEmitter::emit_dynamic_call(const IROp &p_op, const String &p_name) {
 		line("}");
 		line("#endif");
 	}
+	line("if (call_error.error != GDEXTENSION_CALL_OK) {");
+	depth++;
+	// Release: OPCODE_CALL goes on with the call's value.
+	line(fail_runtime_or(vformat("gdnc::call_failure(call_error, %s, %s, %s, %d, ret.get())", cached_name(p_name), receiver, arguments, list(p_op, "args").size()), ""));
+	depth--;
+	line("}");
 	if (target.mode != Address::NIL && p_op.op != StringName("call_async")) {
 		emit_function_state_check("ret.get()");
 	}
@@ -1422,10 +1422,13 @@ bool ScriptEmitter::object_value_check(const IRAddress &p_value, const GDScriptD
 	if (p_type.kind == GDScriptDataType::NATIVE) {
 		const StringName value_class = engine_class_of(p_value.type);
 		// Of the type's class or a subclass, as the value's type shows (a
-		// script's instances are of its engine class): only a freed object
-		// fails.
-		r_check = value_class != StringName() && ClassDB::is_parent_class(value_class, p_type.native_type)
-				? vformat("!gdnc::is_freed(gdnc::as_variant(%s))", variable)
+		// script's instances are of its engine class), but tested all the
+		// same: a release build can hold an object of another class there.
+		// By name for an extension's class (is_native_argument()) and for
+		// those a compiled script answers as a GDScript (is_engine_class()).
+		const bool by_tag = ClassDB::get_api_type(p_type.native_type) == ClassDB::API_CORE && !ClassDB::is_parent_class(p_type.native_type, "ScriptExtension") && !ClassDB::is_parent_class(p_type.native_type, "GDScript");
+		r_check = by_tag && value_class != StringName() && ClassDB::is_parent_class(value_class, p_type.native_type)
+				? vformat("gdnc::is_native_argument(gdnc::as_variant(%s), []() -> gdnc::ObjectClass & { static gdnc::ObjectClass passed; return passed; }(), %s)", variable, c_string(p_type.native_type))
 				: vformat("gdnc::is_native_argument(gdnc::as_variant(%s), %s)", variable, native_class_name(p_type.native_type));
 		return true;
 	}

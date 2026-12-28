@@ -43,9 +43,9 @@ Code, comments and tests never name a release: they derive it, or describe the f
 
 6. **Check the zig build flags.** `tools/zig_build.py` compiles godot-cpp without SCons, so its defines and flags (`compile_flags()`) must match `thirdparty/godot-cpp/tools/godotcpp.py` (the CPPDEFINES block after "Configuration of build targets") and `tools/common_compiler_flags.py`. Compare them, and update `compile_flags()` if godot-cpp changed. The bindings in `build/zig/gen` are regenerated automatically when the API files change.
 
-7. **Install the new export templates:** extract `templates/macos.zip` and `templates/version.txt` into `~/Library/Application Support/Godot/export_templates/<version>/`. Extract `templates/ios.zip`, `templates/visionos.zip`, `templates/linux_{debug,release}.{x86_64,arm64,x86_32,arm32}`, `templates/android_{debug,release}.apk` and `templates/windows_{debug,release}_{x86_64,x86_32}{,_console}.exe` into the repository's `build/templates/` for `phase7_check.py` and `conformance.py --target ios-simulator`, `android-arm64`, `linux-<arch>` or `windows-<arch>`, then run `python3 tools/build_ios_simulator_template.py` (the official simulator library is x86-64 only). For the web, extract `templates/web_{release,nothreads_release}.zip` and `templates/web_dlink{,_nothreads}_{debug,release}.zip` into `build/web-spike/templates/`, and install the Emscripten version the new Godot pins (`python3 -c 'import sys; sys.path.insert(0, "tools"); import zig_build; print(zig_build.emscripten_version())'`) as an emsdk in `build/web-spike/emsdk`; `docs/exporting.md` names the version too. The engine web exports link into is then rebuilt by the first `conformance.py --target web --release`, `web_bench.py` or `package_toolchain.py` for a web target (`tools/build_web_engine.py`, several minutes the first time): it compiles the new Godot with GDNC's module (`bridge/web_engine/`) and takes the link flags from Godot's own build, so a change in how Godot builds for the web is picked up or fails there.
+7. **Install the new export templates:** extract `templates/macos.zip` and `templates/version.txt` into `~/Library/Application Support/Godot/export_templates/<version>/`. Extract `templates/ios.zip`, `templates/visionos.zip`, `templates/linux_{debug,release}.{x86_64,arm64,x86_32,arm32}`, `templates/android_{debug,release}.apk` and `templates/windows_{debug,release}_{x86_64,x86_32}{,_console}.exe` into the repository's `build/templates/` for `phase7_check.py` and `conformance.py --target ios-simulator`, `android-arm64`, `linux-<arch>` or `windows-<arch>`, then run `python3 tools/build_ios_simulator_template.py` (the official simulator library is x86-64 only). For the web, extract `templates/web_{release,nothreads_release}.zip` and `templates/web_dlink{,_nothreads}_{debug,release}.zip` into `build/web-spike/templates/`, and install the Emscripten version the new Godot pins (`python3 -c 'import sys; sys.path.insert(0, "tools"); import zig_build; print(zig_build.emscripten_version())'`) as an emsdk in `build/web-spike/emsdk`; `docs/exporting.md` names the version too, and `EMSDK_COMMIT` in `.github/workflows/release.yml` is that tag's commit (`git ls-remote https://github.com/emscripten-core/emsdk.git refs/tags/<version>`). For Windows, `phase5_check.py` names any DLL the new template links that `WINDOWS_LIBRARIES` (`bridge/src/gdnc_export_build.cpp`) lacks; add those Godot's sources now load by name (`LoadLibrary`) too. The engine web exports link into is then rebuilt by the first `conformance.py --target web --release`, `web_bench.py` or `package_toolchain.py` for a web target (`tools/build_web_engine.py`, several minutes the first time): it compiles the new Godot with GDNC's module (`bridge/web_engine/`) and takes the link flags from Godot's own build, so a change in how Godot builds for the web is picked up or fails there.
 
-8. **Run every check** (`python3 tools/regress.py --level full`, whose steps an upgrade can all break) and every tool's self-test. Compiled code runs in safe mode there, the default, except in the timed checks `matrix` and `real_projects`, so the lines below with `--fast` and `GDNC_SAFE_MODE=0` are not among its steps. Start with the ones an upgrade breaks first:
+8. **Run every check** (`python3 tools/regress.py --level full`, whose steps an upgrade can all break) and every tool's self-test. Compiled code runs in safe mode there, the default, except in the timed checks `matrix` and `real_projects`, in `conformance_batches` and in the steps named `..._fast`, so the lines below with `--fast --target` and `GDNC_SAFE_MODE=0` are not among its steps. Start with the ones an upgrade breaks first:
 
    ```
    python3 tools/godot_version.py --self-test
@@ -56,10 +56,11 @@ Code, comments and tests never name a release: they derive it, or describe the f
    python3 tools/spike2_check.py --skip-build
    python3 tools/spike3_check.py --skip-build
    python3 tools/conformance.py               # Godot's own tests, from the new pin; see below
-   python3 tools/conformance.py --fast        # with safe mode off: also, every layout read natively is still found
-   python3 tools/conformance.py --fast --release
+   python3 tools/conformance.py --fast --verify   # with safe mode off: also, every layout read natively is still found
+   python3 tools/conformance.py --fast --release --verify   # --verify: what the compiler proved to leave out checks
+   python3 tools/conformance.py --fast --release --verify --split-loops
    python3 tools/conformance.py --fast --target linux-x86_64   # and each other target: its layouts are its own
-   python3 tools/fuzz.py --fast --seed 1 --count 200
+   python3 tools/fuzz.py --fast --seed 1 --count 200   # checks the proofs too; then with --scripts and --failing, --count 60
    GDNC_SAFE_MODE=0 python3 tools/regress.py --only spike1,tour,debugger
    python3 tools/conformance.py --strip-names
    python3 tools/feature_map.py               # every feature of the new release has a test
@@ -212,7 +213,43 @@ that no new `dependencies[...].insert()` bypasses the hook;
 export. A preload whose loading may load the script itself (the scene
 whose root has it) stays loaded on first use (`keep_acyclic_preloads()`):
 GDScript takes the copy the outer load is filling, which the extension
-API lacks.
+API lacks. Code that load runs may read the constant already
+(`gdnc::FirstUse`). `intern_resource()` then finds the resource by its path
+in the engine's cache, where the binary loader puts it before setting its
+properties and the text loader only at the end: until then the read gives
+null, and the constant is made again at the next one. On every upgrade,
+check that `ResourceLoaderBinary::load()` still sets the path first
+(`mirror_check.py` watches it); `tests/projects/phase3/own_resource/` runs
+both, from text files and exported.
+
+In a circle of scripts, what a script names as it compiles depends on which
+one a game loads first, and compiling it again adds to it. So
+`load_as_started()` in `gdnc_compiler.cpp` first loads each script once, from
+where a game starts (the autoloads, the main scene, then the scripts no other
+names), and the compiled game loads what those compiles named and no more
+(`Project::first_loads`), noted by patch 0008. A script's static variables
+have their types' empty values before its dependencies load
+(`load_dependencies()`), as `_compile_class()` gives them before
+`finish_compiling()`. `circular_load_order.gd` and
+`circular_static_init.gd` compare both with the interpreter, and so do the
+groups of `fuzz.py --scripts`.
+
+## The compiler runs none of the project's code
+
+Engine patch `compiler/patches/0008-gdscript-only-compiling.patch` holds
+static initialisers back and gives autoloads placeholders while `gdnc`
+compiles, as Godot's editor runs none of a game's code exporting it. What it
+still runs: the scripts of preloaded resources (their `_init()`, initialisers
+and setters, and the static initialisers of what they depend on), as
+GDScript folds constants read from them, and a project's own
+`ResourceFormatLoader`s. On every upgrade, check that `GDScript::reload()`
+is still the only caller of `_static_init()`, that a script's instances are
+still all made by `_create_instance()`, and that Godot still makes the
+`--script` main loop before the autoloads (`Main::start()`), as
+`gdnc_cli.gd` switches the patch on in its `_init()`. `phase3_check.py`
+(`check_runs_no_game_code()`) fails if any other code runs, and
+`res://gdnc/constant_resource_code.gd` compares such constants with an
+interpreted export.
 
 ## The web engine games link into
 
@@ -379,6 +416,15 @@ validates the object in debug builds and reads its pointer in release.
 Check both watched method-bind opcodes for changes to that distinction.
 A cache miss uses the same pointer path as a call on self.
 
+**Object arguments of engine methods.** In a release build a typed variable
+can hold an object of another class. The interpreter's validated call casts
+it for a parameter that requires an object
+(`VariantInternalAccessor<RequiredParam<T>>`, watched), so the method gets
+null and reports it; a pointer call casts nothing. `emit_method_ptrcall()`
+therefore tests the class of each object argument
+(`gdnc::object_argument()`) and makes the call with Variants, which casts,
+for one of another class. `typed_object_wrong_class.gd` covers it.
+
 **Object results of engine methods.** Compiled code calls an engine method
 returning an object by pointer and stores the result itself
 (`gdnc::object_result()` in `bridge/src/gdnc_runtime_assign.h`, from
@@ -507,6 +553,24 @@ a Variant. Should Godot make the two builds agree, change
 after a runtime error"). `mirror_check.py` watches the block
 (`engine_gdscriptfunction_call_exit`); `typed_dictionary_assign_exact.gd`
 covers it in release.
+
+**Cleared temporaries.** At the end of each statement the interpreter clears
+the temporaries that may hold an object, judged by their slot, not by the
+value's type: every container shares the untyped slots
+(`GDScriptByteCodeGenerator::add_temporary()`, `pop_temporary()`,
+`clear_temporaries()`). The recorder records the same clears
+(`in_cleared_slot()` in `gdnc_recorder.cpp`), as a release build goes on
+after a failed read with what the temporary held. `mirror_check.py` watches
+the three functions; `missing_key_leftovers.gd` covers them in release.
+
+**Failed reads.** In a release build a failed `base[key]` writes null on an
+untyped base (`OPCODE_GET_KEYED`), and leaves its target as it was on a
+typed one (`OPCODE_GET_KEYED_VALIDATED`, `OPCODE_GET_INDEXED_VALIDATED`):
+what the temporary held, or the empty value typed temporaries start with
+(`temporary_slots`). `emit_keyed()`, `index_failure()` and
+`failed_read_release()` in `gdnc_emitter_flow.cpp` do the same.
+`mirror_check.py` watches the three opcodes;
+`failed_read_after_temporary.gd` and `fuzz.py --failing` cover them.
 
 **Untyped operators.** The interpreter evaluates operands whose types are
 not both built-in (`write_binary_operator()` in
@@ -645,8 +709,8 @@ converted to binary).
 array elements, String lengths, empty Strings and packed arrays (zero
 bytes), the values inside Variants (String, Array,
 Dictionary..., and the transforms, Basis, AABB and Projection they point to), Dictionary entries with int, StringName and String keys, a
-StringName's text, an object's ID and an object's script instance are read straight from the engine's memory. Each
-layout is found and checked against the engine's own answers when the
+StringName's text, an object's ID, its vtable pointer and its script instance are read straight from the engine's memory. Each
+layout but the vtable pointer's is found and checked against the engine's own answers when the
 library loads; if a release changes it, that path turns itself off and the
 engine's slower path is used instead. Nothing breaks, but the speed is lost
 silently, so check after an upgrade: build a project's library with
@@ -654,7 +718,12 @@ silently, so check after an upgrade: build a project's library with
 it with `--verbose` and safe mode off (`GDNC_SAFE_MODE=0 godot --headless
 --verbose --path tests/projects/phase3 -- --gdnc`). Every `GDNC: native ...` and `GDNC: Arrays read natively` line
 must be there, and none may say `off` or `through the engine`. If one does,
-find the new layout in the engine file its code comment names. One line is
+find the new layout in the engine file its code comment names. `GDNC: native
+engine class tests` is not checked at load: it is on whenever safe mode is
+off. It stands for an engine object's vtable pointer, read as the object's
+first field to tell a class that passed a test before (`ObjectClass` in
+`gdnc_runtime_calls.h`). That each engine class has a vtable of its own is
+only watched by `mirror_check.py` (`object_is_class_ptr`). One line is
 not a layout: `String methods through the engine` names the String
 methods (`substr()`, `chr()`) that no longer have the hash
 `register_types.cpp` asks for; take each new one from the String entry of

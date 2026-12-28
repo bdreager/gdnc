@@ -3,6 +3,8 @@
 
 #include "gdnc_coroutine.h"
 
+#include "gdnc_debugger.h"
+
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/array.hpp>
@@ -22,13 +24,14 @@ void GDNCFunctionState::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("completed", PropertyInfo(Variant::NIL, "result", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT)));
 }
 
-// As godot-cpp's Wrapped constructor and _postinitialize().
+// As godot-cpp's Wrapped constructor and _postinitialize(), but for its
+// signals' lock (construct_with_signal_lock()): threads may await one state.
 GDNCFunctionState *GDNCFunctionState::make() {
-	const GDExtensionObjectPtr object = gdextension_interface::classdb_construct_object3(RefCounted::get_class_static()._native_ptr());
-	GDNCFunctionState *state = new (DefaultAllocator{}) GDNCFunctionState(static_cast<GodotObject *>(object));
+	GodotObject *object = gdnc::construct_with_signal_lock(RefCounted::get_class_static());
+	GDNCFunctionState *state = new (DefaultAllocator{}) GDNCFunctionState(object);
+	state->init_ref();
 	gdextension_interface::object_set_instance(object, get_class_static()._native_ptr(), state);
 	gdextension_interface::object_set_instance_binding(object, gdextension_interface::token, state, &_gde_binding_callbacks);
-	static_cast<Object *>(state)->notification(NOTIFICATION_POSTINITIALIZE);
 	return state;
 }
 
@@ -107,37 +110,45 @@ void GDNCFunctionState::resume(const Variant **p_args, GDExtensionInt p_count, u
 		delete running;
 		return;
 	}
-	gdnc::CoroutineStop stopped = gdnc::CoroutineStop::RETURNED;
-	running->stopped = &stopped;
+	gdnc::CoroutineRun run{ this, running, r_ret };
+	running->run = &run;
 	running->resume(running);
-	gdnc::CoroutineFrame *finished = nullptr;
-	if (stopped == gdnc::CoroutineStop::WAITING) {
+	if (run.stopped == gdnc::CoroutineStop::WAITING) {
 		// Connected to the next signal: the frame is not this run's any
 		// more. The interpreter's resume() returns the new await's state.
 		gdnc::object_result(_owner, false, r_ret);
-		return;
+	} else if (run.stopped == gdnc::CoroutineStop::RETURNED) {
+		// Freed after `completed` (finish()), as the interpreter destroys
+		// its stack after emitting it: its callers resume while the
+		// variables hold.
+		delete running;
 	}
-	if (stopped == gdnc::CoroutineStop::HANDED_ON) {
+}
+
+void GDNCFunctionState::finish(gdnc::CoroutineRun &p_run) {
+	if (p_run.stopped == gdnc::CoroutineStop::HANDED_ON) {
 		// An await that could not connect, in a release build: the function
 		// completes with the state that took its frame (await_object()).
-		r_ret = successor;
+		p_run.result = successor;
 		successor.unref();
 	} else {
-		// Freed after `completed`, as the interpreter destroys its stack
-		// after emitting it: its callers resume while the variables hold.
-		gdnc::assign(r_ret, std::move(running->result.get()));
-		finished = running;
+		gdnc::assign(p_run.result, std::move(p_run.frame->result.get()));
 		drop_frame();
 	}
+#ifdef DEBUG_ENABLED
+	// The interpreter's profiler takes the function's time before this.
+	if (unlikely(gdnc::profiling)) {
+		static_cast<gdnc::DebugFrame *>(gdnc::stack_top)->count_call();
+	}
+#endif
 	// emit_signal("completed", result) through its method bind, the name a
 	// prebuilt Variant and the result passed as it is.
 	static const GDExtensionMethodBindPtr emit = internal::get_method_bind(StringName("Object"), "emit_signal", 4047867050);
 	static const gdnc::NameConstant *completed = gdnc::intern_name("completed");
-	const Variant *args[] = { &completed->variant, &r_ret };
+	const Variant *args[] = { &completed->variant, &p_run.result };
 	gdnc::LocalVariant emitted;
 	GDExtensionCallError error;
 	gdextension_interface::object_method_bind_call(emit, _owner, reinterpret_cast<GDExtensionConstVariantPtr *>(args), 2, &emitted.get(), &error);
-	delete finished;
 }
 
 void GDNCFunctionState::set_cleared(const gdnc::CoroutineFrame *p_frame) {
@@ -414,6 +425,10 @@ void cancel_suspended(const ClassInfo *p_class) {
 	}
 }
 
+void finish_coroutine(CoroutineRun &p_run) {
+	p_run.state->finish(p_run);
+}
+
 void run_coroutine(CoroutineFrame *p_frame, Variant *r_ret) {
 	p_frame->resume(p_frame);
 	// The function's result, or, suspended, its state (await_object() put
@@ -520,16 +535,16 @@ static Await suspend_signal(CoroutineFrame *p_frame, Signal *awaited, GDExtensio
 	// Everything the frame needs to wait is done before the connect, as
 	// OPCODE_AWAIT lists its state before it connects: once connected, a
 	// signal emitted on another thread may resume the frame at once.
-	if (p_frame->stopped != nullptr) {
-		*p_frame->stopped = CoroutineStop::WAITING;
+	if (p_frame->run != nullptr) {
+		p_frame->run->stopped = CoroutineStop::WAITING;
 	}
 	remember_suspended(waiting);
 	if ((awaited ? awaited->connect(resume, Object::CONNECT_ONE_SHOT) : connect_self(p_owner, *p_name, resume)) != OK) {
 #ifdef DEBUG_ENABLED
 		r_error = "Error connecting to signal: " + String(awaited ? awaited->get_name() : *p_name) + " during await.";
 		forget_suspended(waiting);
-		if (p_frame->stopped != nullptr) {
-			*p_frame->stopped = CoroutineStop::RETURNED; // With the error's empty value.
+		if (p_frame->run != nullptr) {
+			p_frame->run->stopped = CoroutineStop::RETURNED; // With the error's empty value.
 		}
 		if (created) {
 			state->set_frame(nullptr);
@@ -552,7 +567,7 @@ static Await suspend_signal(CoroutineFrame *p_frame, Signal *awaited, GDExtensio
 			fresh->set_suspension(p_frame->suspensions);
 			p_frame->state = fresh.ptr();
 			state->set_successor(fresh);
-			*p_frame->stopped = CoroutineStop::HANDED_ON;
+			p_frame->run->stopped = CoroutineStop::HANDED_ON;
 		}
 #endif
 	}

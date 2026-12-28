@@ -49,7 +49,7 @@ enum class Await {
 	SUSPENDED, // The frame resumes when the signal fires or the coroutine completes.
 	FAILED, // The function stops with the error.
 };
-// How a resumed coroutine's run stopped (CoroutineFrame::stopped).
+// How a resumed coroutine's run stopped (CoroutineRun::stopped).
 enum class CoroutineStop : uint8_t {
 	RETURNED, // It returned: the frame's `result`.
 	WAITING, // It waits at another await, connected.
@@ -125,12 +125,44 @@ struct MethodBindCache {
 	GDExtensionMethodBindPtr method_bind() const { return bind.load(std::memory_order_relaxed); }
 };
 
+// Whether an object is of an engine class, which its variable's type does not
+// show: a release build goes on after a failed check with the wrong object in
+// the variable, as the interpreter's (which has no check there), and a getter
+// or setter called on it, or given it, would use memory that is not its.
+// Kept: the vtable pointer, an object's first field, of the last object that
+// passed. Each engine class has a vtable of its own (its is_class_ptr()), so
+// another object with it passes with no engine call. Only where
+// class_tests_native is set: in safe mode it is not read, and the engine
+// answers every test.
+struct ObjectClass {
+	std::atomic<const void *> passed{ nullptr };
+	std::atomic<void *> tag{ nullptr }; // The class's tag in ClassDB, looked up once.
+};
+
+// Set by check_variant_layout() unless in safe mode.
+[[gnu::visibility("hidden")]] extern bool class_tests_native;
+
+// The engine's answer, `p_vtable` kept if it is yes.
+bool test_class(ObjectClass &p_cache, const char *p_class, GDExtensionObjectPtr p_object, const void *p_vtable);
+
+inline bool is_of_class(ObjectClass &p_cache, const char *p_class, GDExtensionObjectPtr p_object) {
+	const void *vtable = nullptr;
+	if (class_tests_native) [[likely]] {
+		std::memcpy(&vtable, p_object, sizeof(vtable));
+		if (vtable == p_cache.passed.load(std::memory_order_relaxed)) {
+			return true;
+		}
+	}
+	return test_class(p_cache, p_class, p_object, vtable);
+}
+
 // An engine property read or written through its getter or setter method
 // bind, skipping the lookup by name (Object::get()/set()). `accessor` is the
 // getter or setter; `direct` is decided on first use (-1: not yet).
 struct PropertyCache {
 	MethodBindCache accessor;
 	std::atomic<int8_t> direct;
+	ObjectClass receiver; // `accessor.class_name`, tested on every access.
 };
 
 // One engine utility function (print, max, ...), looked up once by name and

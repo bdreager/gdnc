@@ -268,11 +268,15 @@ type's empty value (`""`, `Vector2(0, 0)`); a debug build, compiled or
 interpreted, returns the return type's empty value (`{}`, `[]`, `""`) in
 every case.
 
-One difference remains: a compiled variable or function result typed `int`
+Two differences remain: a compiled variable or function result typed `int`
 (or `float`, `bool`, `Vector2`...) only ever holds that type, where the
 release interpreter can leave null or an error message in it after an
 error: the function returns 0 (or that type's empty value) instead of
-null.
+null. And where a failed read changes nothing (an index out of range or a
+missing key of a typed Array or Dictionary), its result is what an earlier
+operation left in the same place: compiled code can have the type's empty
+value (`""`, 0) or a condition's `false` there where the interpreter has an
+earlier line's value or null.
 
 The printed error reaches every logger, a script's `Logger` too, which the
 release interpreter never calls there. Compiled code allows for that
@@ -308,6 +312,15 @@ engine's own code imposes, which no extension can change:
   errors: "Error loading resource: 'res://...'.". The engine's
   ResourceLoader class, the only loader an extension can call, adds it;
   the interpreter calls the engine's internal loader, which does not.
+
+- A resource whose script preloads that same resource (`const BASE :=
+  preload("stats.tres")` in the script of `stats.tres`): code that runs
+  while the file loads, such as a setter, gets the resource being loaded
+  from the constant, as in GDScript, when the file is binary. An export
+  makes it so (`editor/export/convert_text_resources_to_binary`, on by
+  default). Loaded from a text file (Run Compiled), or read by the script of
+  a sub-resource or of a scene's node, the constant is null until the file
+  has loaded: the engine does not let an extension reach it before.
 
 The C++ location after `at:` differs too, where GDNC reports the error
 from its own code.

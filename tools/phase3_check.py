@@ -16,9 +16,9 @@ scripts in main.tscn and the binary binary_part.scn):
   project prints its global class list, which the export must keep.
 
 It also checks the fallback report (`gdnc report`, requirements.md §6.6),
-which must list the project's untyped variables and not run the autoload's
-code (the compiler never readies autoloads), and strict mode, in which
-they fail the compile, and `gdnc build` into a folder named with an
+which must list the project's untyped variables, and strict mode, in which
+they fail the compile, that compiling runs none of the project's code
+(static initialisers, autoloads) but what a constant needs, and `gdnc build` into a folder named with an
 apostrophe and a space, with zig's and clang's own variables set, and
 while another process holds the project's build lock or one a killed
 build left, a clean export (Compile Scripts off, GDNC's folder
@@ -62,6 +62,9 @@ REPO = Path(__file__).resolve().parent.parent
 PROJECT = REPO / "tests" / "projects" / "phase3"
 EMIT_DIR = REPO / "build" / "emit" / "phase3"
 NOISE = ("ERROR", "WARNING", "leaked", "Leaked")
+# Godot's own exports of the project end with it, without GDNC too: the three scripts of own_resource/
+# that preload a resource using them, which each keep the other.
+EXPORT_LEAK = "ERROR: 3 resources still in use at exit"
 
 
 def emit_all(project, out_dir):
@@ -121,14 +124,13 @@ def check_report():
     expected = ("res://main.gd:30: _ready(): untyped variable 'maybe'", "res://actor.gd: 0 places with untyped code", "total: ")
     if report.returncode != 0 or any(text not in report.stdout for text in expected):
         raise CheckFailed(f"report: unexpected output (exit code {report.returncode})\n{report.stdout}\n{report.stderr}")
+    # Looking for main.tscn's built-in scripts must not load the scenes it instances by their IDs in the file.
+    if "Resource file not found" in report.stdout + report.stderr:
+        raise CheckFailed(f"report: a scene's reference to another was loaded as a path\n{report.stdout}\n{report.stderr}")
     # Godot instances autoloads for a --script SceneTree too; the compiler
     # must not ready them: an autoload's thread hung exports (issue #7).
     if "GameState ready" in report.stdout + report.stderr:
         raise CheckFailed(f"report: the compiler ran the GameState autoload's _ready\n{report.stdout}\n{report.stderr}")
-    # main.tscn's headers name scenes by ID (`instance=ExtResource("2")`): finding its built-in
-    # scripts must not load an ID as a path.
-    if "Resource file not found" in report.stdout + report.stderr:
-        raise CheckFailed(f"report: the compiler loaded a header's resource ID as a path\n{report.stdout}\n{report.stderr}")
     strict = gdnc_command(PROJECT, "emit-all", "--strict", str(EMIT_DIR.parent / "phase3-strict"))
     if strict.returncode != 1 or "untyped variable 'maybe'" not in strict.stderr + strict.stdout or "[strict]" not in strict.stderr + strict.stdout:
         raise CheckFailed(f"report: strict mode did not refuse untyped code (exit code {strict.returncode})\n{strict.stdout}\n{strict.stderr}")
@@ -141,6 +143,123 @@ def check_report():
             if broken.returncode != 1 or "res://broken.gd:4:" not in broken.stdout + broken.stderr:
                 raise CheckFailed(f"report {options}: a script that does not compile was not reported as a failure (exit code {broken.returncode})\n{broken.stdout}\n{broken.stderr}")
     print("PASS report")
+
+
+# A project whose code says when it runs. Only the resource's, and Registry's
+# static variables it reads, may run in the compiler: GDScript folds DATA.total.
+RUNS_NOTHING = {
+    "project.godot": """config_version=5
+
+[autoload]
+
+Game="*res://game.gd"
+Hud="*res://hud.tscn"
+""",
+    "main.gd": """extends Node
+
+const DATA := preload("res://data.tres")
+const TOTAL = DATA.total
+
+static var mark := _make()
+
+
+class Inner:
+	static var mark: int = Say.ran("an inner class's static variable")
+
+
+static func _static_init() -> void:
+	Say.ran("_static_init()")
+
+
+static func _make() -> int:
+	return Say.ran("a static variable")
+
+
+func _ready() -> void:
+	print(TOTAL + Hud.lives + Game.score)
+""",
+    "say.gd": """class_name Say
+
+
+static func ran(what: String) -> int:
+	print("RAN: ", what)
+	return 1
+""",
+    "tool.gd": """@tool
+extends Node
+
+static var mark := Say.ran("a @tool script's static variable")
+""",
+    "game.gd": """extends Node
+
+static var mark := Say.ran("an autoload's static variable")
+var score := Say.ran("an autoload's variable")
+
+
+func _init() -> void:
+	Say.ran("an autoload's _init()")
+""",
+    "hud.gd": """extends Control
+
+@export var lives := 3
+var mark := Say.ran("a scene autoload's variable")
+""",
+    "hud.tscn": """[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://hud.gd" id="1"]
+
+[node name="Hud" type="Control"]
+script = ExtResource("1")
+lives = 5
+""",
+    "registry.gd": """extends RefCounted
+
+static var base := _make()
+
+
+static func _make() -> int:
+	return 1234000
+""",
+    "data.gd": """extends Resource
+
+const Registry = preload("res://registry.gd")
+
+@export var extra := 0
+var total: int:
+	get:
+		return Registry.base + extra
+""",
+    "data.tres": """[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+extra = 567
+""",
+}
+
+
+def check_runs_no_game_code():
+    """Compiling runs none of the project's code, as an export from Godot's editor runs none, but
+    what a constant read from a preloaded resource needs; a scene autoload keeps its script's type."""
+    with tempfile.TemporaryDirectory() as folder:
+        project = Path(folder) / "project"
+        project.mkdir()
+        for name, text in RUNS_NOTHING.items():
+            (project / name).write_text(text)
+        import_project(project)  # Say's class_name.
+        out = Path(folder) / "out"
+        for command in (("emit-all", str(out)), ("report",), ("report", "--names"), ("dump", "res://main.gd")):
+            result = gdnc_command(project, *command)
+            if result.returncode != 0 or "RAN: " in result.stdout or result.stderr.strip():
+                raise CheckFailed(f"runs-no-game-code: {command[0]} ran the project's code, or failed (exit code {result.returncode})\n{result.stdout}\n{result.stderr}")
+            if command == ("report",) and "total: 0" not in result.stdout:
+                raise CheckFailed(f"runs-no-game-code: an autoload lost its type\n{result.stdout}")
+        emitted = "".join(file.read_text() for file in out.glob("script_*.cpp"))
+        if "1234567" in emitted or "/* load_folded */" not in emitted:
+            raise CheckFailed("runs-no-game-code: the constant read from a resource's script is not computed as the game loads the script")
+    print("PASS runs-no-game-code")
 
 
 SAVE_COMPRESSED = """extends SceneTree
@@ -190,13 +309,19 @@ def check_plugin_export(release):
     shutil.rmtree(PROJECT / ".godot" / "exported", ignore_errors=True)
     exported = export("macOS-gdnc", app, project=PROJECT, release=release)
     # Saving main.tscn with its stand-in built-in script asks the script for its exports.
-    errors = [line for line in (exported.stdout + exported.stderr).splitlines() if line.startswith("ERROR:")]
+    errors = [line for line in (exported.stdout + exported.stderr).splitlines() if line.startswith("ERROR:") and not line.startswith(EXPORT_LEAK)]
     if errors:
         raise CheckFailed(f"{label}: the export printed errors\n" + "\n".join(errors))
     # addons/export_witness, the project's own export plugin, was handed main.tscn with its built-in
     # script and the scene's value (the original or GDNC's stand-in, as it ran before or after GDNC's).
     if not re.search(r"export witness: res://main\.tscn BuiltIn has a (GDScript|GDNCScript), greeting hi\n", exported.stdout):
         raise CheckFailed(f"{label}: the project's export plugin was not handed main.tscn with its built-in script\n{exported.stdout[-3000:]}")
+    # Run Compiled takes focus only for a screen reader, as Godot's run buttons (EditorRunBar): after a
+    # click, Space or Enter goes on to the script being edited rather than compiling again.
+    if "export witness: Run Compiled button: focus mode 3, named Run Compiled (GDNC)\n" not in exported.stdout:
+        raise CheckFailed(f"{label}: the Run Compiled button's focus or name is not as Godot's run buttons'\n{exported.stdout[-3000:]}")
+    if "GDNC options shown: compile_scripts, keep_public_names, keep_symbols, protect_strings, strip_names_aggressively\n" not in exported.stdout:
+        raise CheckFailed(f"{label}: the export preset does not show GDNC's options\n{exported.stdout[-3000:]}")
     pck = next(app.glob("Contents/Resources/*.pck"))
     expect_no_sources(pck)
     # main.tscn's built-in scripts were replaced while Godot's export customized the scene, so it
@@ -208,6 +333,18 @@ def check_plugin_export(release):
     expect_output(label, result, project=PROJECT)
     expect_clean(label, result)
     print(f"PASS {label}")
+
+
+def check_options_hidden():
+    """With Compile Scripts off, the preset shows none of the options that then do nothing."""
+    pack = EXPORTS / "OptionsHidden.zip"
+    try:
+        exported = run([GODOT, "--headless", "--path", str(PROJECT), "--export-pack", "macOS-gdnc-debuggable", str(pack)], timeout=600)
+        if exported.returncode != 0 or "GDNC options shown: compile_scripts\n" not in exported.stdout:
+            raise CheckFailed(f"options-hidden: with Compile Scripts off, not only it is shown (exit code {exported.returncode})\n{(exported.stdout + exported.stderr)[-3000:]}")
+    finally:
+        pack.unlink(missing_ok=True)
+    print("PASS options-hidden")
 
 
 def check_unload():
@@ -531,14 +668,34 @@ def check_build_environment():
     print("PASS build-environment")
 
 
+def check_cut_write():
+    """`gdnc emit-all` fails, naming the file, when one is cut short as it is written (a disk that fills up, a
+    quota; here a limit on a file's size): the code left could still compile, without part of the game."""
+    with tempfile.TemporaryDirectory() as folder:
+        # 4 KB, in 512-byte blocks. Ignored, the signal of a write over the limit leaves it an ordinary error.
+        emitted = run(["sh", "-c", 'trap "" XFSZ; ulimit -f 8; exec "$@"', "sh", str(GDNC), "--headless", "--path", str(PROJECT), "--script", str(CLI), "--", "emit-all", folder])
+        if emitted.returncode == 0 or f"gdnc: cannot write {folder}" not in emitted.stderr:
+            raise CheckFailed(f"cut-write: a file cut short was not reported (exit code {emitted.returncode})\n{emitted.stdout}\n{emitted.stderr}")
+    print("PASS cut-write")
+
+
 def check_build_lock():
     """`gdnc build` waits while another process holds the project's build lock, and takes over a lock whose process
-    is gone (a killed build), also one a build killed while taking it over left with its id moved aside; it leaves
-    no lock behind."""
+    is gone (a killed build), also when another program has its id by now, and one a build killed while taking it
+    over left with its id moved aside; it leaves no lock behind."""
     lock = PROJECT / ".godot" / "gdnc" / "build.lock"
     library = EXPORTS / "locked" / "libgame.dylib"
     library.parent.mkdir(parents=True, exist_ok=True)
     build = ["build", "--toolchain", os.environ["GDNC_TOOLCHAIN"], "--target", "macos-arm64", "--config", "template_debug", str(library)]
+    # A running build, to the lock: a process named as the compiler.
+    compiler = library.parent / GDNC.name
+    compiler.unlink(missing_ok=True)
+    compiler.symlink_to("/bin/sleep")
+
+    def running(program, seconds):
+        """The id of ``program`` sleeping ``seconds``. Not this process's child, which would stay a zombie (and run,
+        to `kill -0`) until waited for."""
+        return run(["sh", "-c", f"'{program}' {seconds} > /dev/null 2>&1 & echo $!"]).stdout.strip()
 
     def built(label, lock_files, waits):
         """Build with a lock holding ``lock_files`` (name: text) there; fail unless the build waited as ``waits`` says."""
@@ -556,13 +713,12 @@ def check_build_lock():
         gone = str(finished.pid)
         built("a lock left by a finished process was not taken over", {"pid": gone}, waits=False)
         # Moved aside by a build killed while taking the lock over: of a gone process, then of one still building,
-        # which is put back and waited for. Not this process's child, which would stay a zombie (and run, to
-        # `kill -0`) until waited for.
+        # which is put back and waited for.
         built("a lock a killed build was taking over was not taken over", {f"pid.{gone}": gone}, waits=False)
-        holder = run(["sh", "-c", "sleep 3 > /dev/null 2>&1 & echo $!"]).stdout.strip()
-        built("a lock a killed build was taking over from a running build was not given back", {f"pid.{gone}": holder}, waits=True)
-        holder = run(["sh", "-c", "sleep 3 > /dev/null 2>&1 & echo $!"]).stdout.strip()
-        built("the build did not wait for the lock's process", {"pid": holder}, waits=True)
+        built("a lock a killed build was taking over from a running build was not given back", {f"pid.{gone}": running(compiler, 3)}, waits=True)
+        built("the build did not wait for the lock's process", {"pid": running(compiler, 3)}, waits=True)
+        # The id of a build long gone (the machine was switched off during it), given to another program since.
+        built("the build waited for a program that is no build", {"pid": running("/bin/sleep", 10)}, waits=False)
     finally:
         shutil.rmtree(lock, ignore_errors=True)
         shutil.rmtree(library.parent, ignore_errors=True)
@@ -754,12 +910,14 @@ def main():
         check_interpreted()
         check_run_compiled()
         check_report()
+        check_runs_no_game_code()
         check_compressed_scene()
         # The editor exporting loads the bridge check_run_compiled built,
         # which carries the export plugin.
         os.environ["GDNC_TOOLCHAIN"] = str(package(link_zig=True, targets=["macos-arm64"]))
         check_plugin_export(release=False)
         check_plugin_export(release=True)
+        check_options_hidden()
         check_other_extension()
         check_unload()
         check_library_folder_kept()
@@ -769,6 +927,7 @@ def main():
         check_clean_export()
         check_export_libraries()
         check_build_environment()
+        check_cut_write()
         check_build_lock()
     except CheckFailed as failure:
         print(f"FAIL {failure}")

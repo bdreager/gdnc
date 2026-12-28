@@ -2648,6 +2648,23 @@ L1:
 	mov	x2, #0x0
 	b	gdnc::ptrcall_method_bind(gdnc::MethodBindCache&, void*, void const**, void*)@BRANCH26
 
+== hot_is_of_class (13 instructions)
+	adrp	x8, gdnc::class_tests_native@PAGE21
+	ldrb	w8, [x8] ; gdnc::class_tests_native@PAGEOFF12
+	cmp	w8, #0x1
+	b.ne	L2
+	ldr	x3, [x2]
+	ldr	x8, [x0]
+	cmp	x3, x8
+	b.eq	L1
+	b	gdnc::test_class(gdnc::ObjectClass&, char const*, void*, void const*)@BRANCH26
+L1:
+	mov	w0, #0x1
+	ret
+L2:
+	mov	x3, #0x0
+	b	gdnc::test_class(gdnc::ObjectClass&, char const*, void*, void const*)@BRANCH26
+
 == hot_compare_literal (108 instructions)
 	stp	x24, x23, [sp, #-0x40]!
 	stp	x22, x21, [sp, #0x10]

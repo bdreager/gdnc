@@ -87,6 +87,7 @@ String string_expr(const String &p_text);
 String comment_text(const String &p_line);
 void protect_bytes(Vector<uint8_t> &p_data, const Vector<uint8_t> &p_key, uint64_t p_nonce);
 
+// Emits one script. Holds the state of the function being emitted.
 class ScriptEmitter {
 	const Project &project;
 	const IRClass &ir;
@@ -110,6 +111,9 @@ class ScriptEmitter {
 	// Statements computing the folded scalar constants (folded_value()),
 	// run at registration (ClassInfo::init_folded).
 	Vector<String> folded_inits;
+	// Calls computing the constants that read a preloaded resource's script
+	// (Fold::runs_code), run as the script loads (ClassInfo::load_folded).
+	Vector<String> folded_loads;
 
 	// Definitions of embedded constant data (CONSTANT_<n>), in first-use order.
 	Vector<String> constant_data;
@@ -279,6 +283,7 @@ class ScriptEmitter {
 	String set_empty_result();
 	String fail_runtime(const String &p_message_expr, bool p_empty_in_release = false);
 	String fail_runtime_or(const String &p_message_expr, const String &p_release);
+	String failed_read_release(const IRAddress &p_target);
 	String checked_conversion(const String &p_value, Variant::Type p_type, const String &p_on_fail, bool p_discarded = false);
 	String conversion_error(const char *p_format, const String &p_value, const GDScriptDataType &p_type, const String &p_release = String());
 	static bool needs_conversion_check(Kind p_from, Kind p_to);
@@ -291,6 +296,7 @@ class ScriptEmitter {
 	bool emit_return(const IROp &p_op);
 	int param_position(uint32_t p_slot) const;
 	static int param_position(const IRFunction &p_function, uint32_t p_slot);
+	bool overwritten_next(const IROp &p_op) const;
 	bool emit_op(const IROp &p_op);
 	void declare_storage(const String &p_type, const String &p_name);
 	String declare_heap_result(const String &p_storage, const String &p_name, const MethodBind *p_bind = nullptr);
@@ -357,6 +363,7 @@ class ScriptEmitter {
 	String built_constant(const Variant &p_value);
 	String folded_value(const Ref<Fold> &p_fold, const Variant &p_value);
 	String fold_expr(const Ref<Fold> &p_fold);
+	bool loads_this_script(const Ref<Fold> &p_fold) const;
 	String container_script(const Variant &p_script);
 	void emit_operator_at_place(const IRAddress &p_target, Variant::Operator p_op, const String &p_message, const String &p_a, const String &p_b, bool p_string_literal = false);
 	void emit_untyped_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress &p_right);
@@ -369,6 +376,7 @@ class ScriptEmitter {
 	String cached_method_callable(const String &p_object, const StringName &p_method);
 	String cached_node_path(const String &p_text);
 	String intern(const char *p_prefix, const char *p_type, const char *p_function, const String &p_text);
+	String first_use(const char *p_prefix, const String &p_key, const String &p_text, const String &p_make, int p_length = 60);
 	String container_constant(const Variant &p_value);
 	bool holds_shared_element(const Variant &p_value) const;
 	bool supported_elements(const Variant &p_value);
@@ -463,6 +471,7 @@ class ScriptEmitter {
 	static Kind setter_kind(const MethodBind *p_bind);
 	bool emit_untyped_field(const IROp &p_op);
 	bool is_object_argument(const IRAddress &p_arg, const PropertyInfo &p_info) const;
+	String object_value_argument(const IRAddress &p_value, const MethodBind *p_bind);
 	void emit_variant_method_call(const IROp &p_op, const String &p_class, const String &p_method);
 	bool emit_method_bind(const IROp &p_op);
 	bool emit_call_native_static(const IROp &p_op);
@@ -666,7 +675,10 @@ class ScriptEmitter {
 	// value for a Variant parameter or result, and every argument is given
 	// or has a default can_pass_defaults() passes. A freed object takes the Variant call
 	// (`p_variant_call`), which reports it, and so does a value the interpreter
-	// converts (own_type_checks()). Emits the call inside the
+	// converts (own_type_checks()), or an object of another class, which a
+	// typed variable can hold in a release build: a pointer call would use it as
+	// the parameter's class, where the Variant call casts it
+	// (Object::cast_to()) and passes null. Emits the call inside the
 	// caller's block and returns true; otherwise emits nothing and returns
 	// false, and the Variant call is used.
 	template <typename VariantCall>
@@ -728,7 +740,13 @@ class ScriptEmitter {
 				line(vformat("GDExtensionObjectPtr o%d = self->owner.object();", i)); // Alive while its function runs.
 			} else if (is_object_argument(args[i], bind->get_argument_info(i))) {
 				line(vformat("GDExtensionObjectPtr o%d = nullptr;", i));
-				checks.push_back(vformat("gdnc::object_argument(gdnc::as_variant(%s), o%d)", read(args[i]), i));
+				const StringName class_name = bind->get_argument_info(i).class_name;
+				String test; // Any object is an Object.
+				if (class_name != StringName("Object")) {
+					line(vformat("static gdnc::ObjectClass o%d_class;", i));
+					test = vformat(", o%d_class, %s", i, c_string(class_name));
+				}
+				checks.push_back(vformat("gdnc::object_argument(gdnc::as_variant(%s), o%d%s)", read(args[i]), i, test));
 			}
 		}
 		checks.append_array(own_type_checks(args, count, parameter));

@@ -16,8 +16,9 @@
 # downloads from (bridge/src/gdnc_toolchain.cpp), and, for a final version,
 # to the tag's own release too, which keeps that version's packs after a
 # later one replaces them in the rolling release. A release candidate's tag
-# (v1.0.0-rc1) publishes only to the rolling release, as a pre-release: its
-# Godot version is a candidate too, so the rolling release is its own.
+# (v1.0.0-rc1) publishes to the rolling release, as a pre-release, only until
+# a final version is there; a later one publishes to its own tag's release
+# alone (tools/release_publish.py).
 # Last, it downloads what it published as the editor does and checks it is
 # what it built (tools/release_check.py).
 #
@@ -42,6 +43,9 @@ concurrency:
 
 env:
   ZIG_VERSION: 0.17.1
+  # The commit of the emsdk tag for zig_build.emscripten_version(): updated
+  # with it (docs/UPGRADING.md, step 7).
+  EMSDK_COMMIT: 35ff8a6d150541276abbc6bae512ca90bcfbe220
 
 jobs:
   # Releases come only from the public repository, where runners cost no
@@ -97,6 +101,12 @@ jobs:
           set -euo pipefail
           version=$(python -c "import sys; sys.path.insert(0, 'tools'); import zig_build; print(zig_build.emscripten_version())")
           git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          # The commit too: a tag can be moved to other code.
+          commit=$(git -C "$RUNNER_TEMP/emsdk" rev-parse HEAD)
+          if [ "$commit" != "$EMSDK_COMMIT" ]; then
+            echo "::error::emsdk $version is commit $commit, not EMSDK_COMMIT ($EMSDK_COMMIT)"
+            exit 1
+          fi
           python "$RUNNER_TEMP/emsdk/emsdk.py" install "$version"
           python "$RUNNER_TEMP/emsdk/emsdk.py" activate "$version"
           echo "EMSDK=$RUNNER_TEMP/emsdk" >> "$GITHUB_ENV"
@@ -105,7 +115,7 @@ jobs:
         # pkg-config: Godot's build runs it on Linux whatever it builds for.
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config
-          python -m pip install scons "zstandard; python_version < '3.14'"
+          python -m pip install scons==4.11.1 "zstandard==0.26.0; python_version < '3.14'"
       - name: Build the runtime pack
         run: python tools/package_toolchain.py --runtime-only --zip --targets ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
@@ -176,7 +186,7 @@ jobs:
         # zstandard: Godot's build compresses data with zstd, which Python
         # has built in only from 3.14 (thirdparty/godot/methods.py); the
         # marker skips it there, as Godot's own CI does.
-        run: python -m pip install scons "zstandard; python_version < '3.14'"
+        run: python -m pip install scons==4.11.1 "zstandard==0.26.0; python_version < '3.14'"
       - name: Check the Godot and godot-cpp pins agree
         run: python tools/godot_version.py --check
       - name: Build gdnc
@@ -333,25 +343,14 @@ jobs:
           if len(found) < 2 or len(set(found.values())) != 1 or "" in found.values():
               sys.exit("The host packs' BRIDGE and the addon's bridge digest differ (or one is missing).")
           PY
-      - name: Publish to godot-<Godot version>, and a final version to its tag's release
+      - name: Publish to the releases of this tag (tools/release_publish.py)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=${{ needs.setup.outputs.version }}
-          prerelease=false
-          case "$GITHUB_REF_NAME" in *-rc*) prerelease=true ;; esac
           # The release's section of CHANGELOG.md, headed by its version.
           { echo "## GDNC ${GITHUB_REF_NAME#v}"; echo; python3 tools/release_notes.py "$GITHUB_REF_NAME"; echo; echo "Every release's changes: [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)."; } > notes.md
-          if [ "$prerelease" = false ]; then
-            gh release create "$GITHUB_REF_NAME" packs/* --title "GDNC $GITHUB_REF_NAME (Godot $version)" --notes-file notes.md
-          fi
-          # The rolling release the editor plugin downloads from: the newest
-          # GDNC for this Godot version.
-          rolling="godot-$version"
-          gh release view "$rolling" > /dev/null 2>&1 || gh release create "$rolling" --target "$GITHUB_SHA" --latest=false --prerelease="$prerelease" --title "GDNC for Godot $version" --notes "The newest GDNC toolchain packs for Godot $version."
-          gh release upload "$rolling" packs/* --clobber
-          gh release edit "$rolling" --notes-file notes.md
+          python3 tools/release_publish.py --packs packs --tag "$GITHUB_REF_NAME" --version ${{ needs.setup.outputs.version }} --notes notes.md --commit "$GITHUB_SHA"
       - name: Check the published release, as the editor downloads it
         env:
           GH_TOKEN: ${{ github.token }}

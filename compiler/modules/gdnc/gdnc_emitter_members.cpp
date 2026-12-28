@@ -58,7 +58,7 @@ bool ScriptEmitter::open_native_property(const StringName &p_class, const String
 		const String argument = property_argument(p_value, storage, kind);
 		const String set = vformat("gdnc::%s%s)", call, argument);
 		if (storage == "GDExtensionObjectPtr") {
-			line(vformat("if (!(gdnc::object_argument(gdnc::as_variant(%s), direct) && %s)) {", read(p_value), set));
+			line(vformat("if (!(%s && %s)) {", object_value_argument(p_value, bind), set));
 		} else if (tests_property_type(p_value, kind)) {
 			line(vformat("if (!(property_typed && %s)) {", set));
 		} else {
@@ -580,9 +580,6 @@ bool ScriptEmitter::emit_own_signal(const IROp &p_op) {
 	return true;
 }
 
-// The op that calls `emit()`, its result unused, on the Signal that op
-// `p_index` reads into a temporary, where nothing between them touches
-// that temporary or branches; -1 otherwise, and in coroutines.
 // The set_named after get_named `p_index` of `p_object` on the same
 // object, if every op between is arithmetic or an assignment of native
 // values that leaves the object's variable alone; or -1.
@@ -608,6 +605,9 @@ int ScriptEmitter::property_set_after(int p_index, const IRAddress &p_object) {
 	return -1;
 }
 
+// The op that calls `emit()`, its result unused, on the Signal that op
+// `p_index` reads into a temporary, where nothing between them touches
+// that temporary or branches; -1 otherwise, and in coroutines.
 int ScriptEmitter::own_signal_emit_call(int p_index) {
 	const IRAddress &signal = address(function->ops[p_index], "target");
 	if (coroutine || signal.mode != Address::TEMPORARY) {
@@ -744,6 +744,14 @@ bool ScriptEmitter::emit_member(const IROp &p_op, bool p_set) {
 	return true;
 }
 
+// Sets `direct` to the object `p_value` for setter `p_bind`: the call that
+// does, false where the setter cannot take it directly.
+String ScriptEmitter::object_value_argument(const IRAddress &p_value, const MethodBind *p_bind) {
+	line("static gdnc::ObjectClass value_class;");
+	const StringName class_name = p_bind->get_argument_info(p_bind->get_argument_count() - 1).class_name;
+	return vformat("gdnc::object_argument(gdnc::as_variant(%s), direct, value_class, %s)", read(p_value), c_string(class_name));
+}
+
 // emit_member() as a ptrcall of the property's getter or setter on the
 // owner, which is exactly what ClassDB::get_property()/set_property() do
 // for it. Returns false, having emitted nothing, where the property or
@@ -771,7 +779,7 @@ bool ScriptEmitter::emit_member_direct(const IROp &p_op, bool p_set) {
 	if (p_set && storage == "GDExtensionObjectPtr") {
 		// A freed object takes the lookup, which reports it.
 		line(vformat("const void *args[] = { %s%s };", index_argument, property_argument(value, storage, kind)));
-		line(vformat("if (gdnc::object_argument(gdnc::as_variant(%s), direct)) {", read(value)));
+		line(vformat("if (%s) {", object_value_argument(value, bind)));
 		depth++;
 		line("gdnc::ptrcall_cached(cache, self->owner.object(), args, nullptr);");
 		depth--;
