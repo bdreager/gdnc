@@ -163,7 +163,11 @@ Variant GDNCLoader::_load(const String &p_path, const String &p_original_path, b
 		// the `.gd` one's static variables afresh, which are the same here.
 		const String source = path.get_basename() + String(".gd");
 		if (const gdnc::CompiledClass *source_class = gdnc::find_class(source)) {
-			const Ref<GDNCScript> loaded = ResourceLoader::get_singleton()->load(source);
+			// The `.gd` one as it is where this thread is loading it, as when
+			// its static initialisation asks for the `.gdc`. Only there: another
+			// thread waits in the engine's load until it is initialised.
+			const Variant *interned = gdnc::loading_here(source_class) ? source_class->info->interned_script.load(std::memory_order_acquire) : nullptr;
+			const Ref<GDNCScript> loaded = interned != nullptr ? *interned : Variant(ResourceLoader::get_singleton()->load(source));
 			Ref<GDNCScript> script = gdnc::gdc_script(source_class);
 			if (loaded.is_valid() && script->get_compiled_class() != loaded->get_compiled_class()) { // Without a class if it failed to load.
 				script->set_compiled_class(loaded->get_compiled_class());

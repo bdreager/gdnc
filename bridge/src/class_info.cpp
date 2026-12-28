@@ -521,6 +521,10 @@ bool initialising_here(const CompiledClass *p_compiled) {
 	return p_compiled->static_init_state == 1 && static_init_owner == std::this_thread::get_id();
 }
 
+bool loading_here(const CompiledClass *p_compiled) {
+	return std::find(loading_dependencies.begin(), loading_dependencies.end(), p_compiled) != loading_dependencies.end() || initialising_here(p_compiled);
+}
+
 void reload_class(const CompiledClass *p_compiled) {
 	const std::thread::id self = std::this_thread::get_id();
 	bool outermost;

@@ -448,6 +448,11 @@ void cancel_coroutines(const CompiledClass *p_compiled);
 // where reloading it again does nothing (GDScript::reload()'s `reloading`).
 bool initialising_here(const CompiledClass *p_compiled);
 
+// Whether this thread is loading the script: its dependencies
+// (load_dependencies()) or its static initialisation. The engine refuses to
+// load it again there, as a cycle.
+bool loading_here(const CompiledClass *p_compiled);
+
 // What GDScript::reload() does in an exported game: it compiles the script
 // (print_load_errors(), cancel_coroutines()), then every static variable of the class and its inner classes back to its
 // type's default value, then the class's static initialisation (initial

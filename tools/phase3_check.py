@@ -378,12 +378,30 @@ func _ready() -> void:
 	var id := load("res://uses_shipped.gdc").get_instance_id()
 	for mode: ResourceLoader.CacheMode in [ResourceLoader.CACHE_MODE_REPLACE, ResourceLoader.CACHE_MODE_REPLACE_DEEP, ResourceLoader.CACHE_MODE_IGNORE, ResourceLoader.CACHE_MODE_IGNORE_DEEP, ResourceLoader.CACHE_MODE_REUSE]:
 		print(mode, " ", ResourceLoader.load("res://uses_shipped.gdc", "", mode).get_instance_id() == id, " ", load("res://uses_shipped.gd").count)
+	# A script whose static initialisation loads its own `.gdc`, then the same one again.
+	print(load("res://loads_itself.gd").new().value())
+	print(load("res://loads_itself.gdc").can_instantiate())
 	print(load("res://uses_shipped.gd").new().value(), " ", load("res://upper.GD").new().value())
 	print(Shipped.new().value(), " ", get_node_or_null("/root/Toolbox"))
 	get_tree().quit()
 """,
     "shipped.gd": "class_name Shipped\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
     "uses_shipped.gd": 'extends RefCounted\n\nconst SHIPPED = preload("res://shipped.gd")\n\nstatic var count := 0\n\n\nfunc value() -> int:\n\treturn SHIPPED.new().value() + 1\n',
+    # Once: interpreted, the `.gdc` is a script of its own, with its own static initialisation.
+    "loads_itself.gd": """extends RefCounted
+
+
+static func _static_init() -> void:
+	if Engine.has_meta("loads_itself"):
+		return
+	Engine.set_meta("loads_itself", true)
+	var named: Script = load("res://loads_itself.gdc")
+	print(named.resource_path, " ", named.can_instantiate(), " ", named.new().value() if named.can_instantiate() else null)
+
+
+func value() -> int:
+	return 3
+""",
     # Godot's export leaves this one as it is, where it turns each `.gd` into a `.gdc`.
     "upper.GD": "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 9\n",
     "tools/helper.gd": "class_name Helper\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 1\n",
@@ -458,7 +476,7 @@ def check_excluded_scripts():
             pck = next(app.glob("Contents/Resources/*.pck"))
             if preset == "Compiled":
                 expect_no_sources(pck)
-            elif sorted(script_sources(pck)) != ["main.gdc", "shipped.gdc", "upper.GD", "uses_shipped.gdc"]:
+            elif sorted(script_sources(pck)) != ["loads_itself.gdc", "main.gdc", "shipped.gdc", "upper.GD", "uses_shipped.gdc"]:
                 raise CheckFailed(f"excluded-scripts: the sources of the interpreted export were not all found\n{script_sources(pck)}")
             runs[preset] = (output, [message for message in messages if not message.startswith("ERROR: Error loading resource:")])
         if runs["Compiled"] != runs["Interpreted"]:
