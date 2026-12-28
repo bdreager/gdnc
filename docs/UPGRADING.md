@@ -709,8 +709,8 @@ converted to binary).
 array elements, String lengths, empty Strings and packed arrays (zero
 bytes), the values inside Variants (String, Array,
 Dictionary..., and the transforms, Basis, AABB and Projection they point to), Dictionary entries with int, StringName and String keys, a
-StringName's text, an object's ID and an object's script instance are read straight from the engine's memory. Each
-layout is found and checked against the engine's own answers when the
+StringName's text, an object's ID, its vtable pointer and its script instance are read straight from the engine's memory. Each
+layout but the vtable pointer's is found and checked against the engine's own answers when the
 library loads; if a release changes it, that path turns itself off and the
 engine's slower path is used instead. Nothing breaks, but the speed is lost
 silently, so check after an upgrade: build a project's library with
@@ -718,7 +718,12 @@ silently, so check after an upgrade: build a project's library with
 it with `--verbose` and safe mode off (`GDNC_SAFE_MODE=0 godot --headless
 --verbose --path tests/projects/phase3 -- --gdnc`). Every `GDNC: native ...` and `GDNC: Arrays read natively` line
 must be there, and none may say `off` or `through the engine`. If one does,
-find the new layout in the engine file its code comment names. One line is
+find the new layout in the engine file its code comment names. `GDNC: native
+engine class tests` is not checked at load: it is on whenever safe mode is
+off. It stands for an engine object's vtable pointer, read as the object's
+first field to tell a class that passed a test before (`ObjectClass` in
+`gdnc_runtime_calls.h`). That each engine class has a vtable of its own is
+only watched by `mirror_check.py` (`object_is_class_ptr`). One line is
 not a layout: `String methods through the engine` names the String
 methods (`substr()`, `chr()`) that no longer have the hash
 `register_types.cpp` asks for; take each new one from the String entry of
