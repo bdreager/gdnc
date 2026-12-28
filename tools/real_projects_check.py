@@ -16,7 +16,8 @@ modes, headless:
 Each play must report the same errors and warnings in both builds (the games
 leak a little at exit, interpreted too), and battle-board's seeded balance
 run the same results. Then the benchmark alternates compiled and interpreted
-runs and compares medians; compiled must not be slower in any measure:
+runs and compares medians; compiled, with safe mode (docs/exporting.md) off
+in every play, must not be slower in any measure:
 
 - monsters: the host's process time during a match (`--auto-cpu`, in the
   same house with `--auto-seed`; the copy's autopilot allows both flags in
@@ -45,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from package_toolchain import package  # noqa: E402
-from spike1_check import EXPORTS, CheckFailed, app_binary, expect_no_sources, export, remove_exports  # noqa: E402
+from spike1_check import EXPORTS, CheckFailed, app_binary, expect_no_sources, export, remove_exports, script_sources  # noqa: E402
 
 TESTBEDS = Path(__file__).resolve().parent.parent.parent / "gdnc-testbeds"
 PORT = 24711  # away from the games' own ports, so a running game is not joined
@@ -201,10 +202,9 @@ def interpreted_presets(original):
 
 
 def expect_sources(pck):
-    """Fail unless the exported pack ``pck`` holds GDScript: an interpreted export left compiled would be timed against itself."""
-    listing = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "pck_ls.py"), str(pck)], capture_output=True, text=True)
-    if not any(entry.endswith((".gd", ".gdc")) for entry in listing.stdout.splitlines()):
-        raise CheckFailed(f"the interpreted export holds no GDScript: it was compiled\n{listing.stdout}{listing.stderr}")
+    """Fail unless the exported pack ``pck`` holds GDScript (a compiled one's .gdc files are empty): an interpreted export left compiled would be timed against itself."""
+    if not script_sources(pck):
+        raise CheckFailed(f"the interpreted export {pck} holds no GDScript: it was compiled")
 
 
 def symbol_folders(game):
@@ -253,6 +253,7 @@ def main():
     parser.add_argument("--only", choices=["monsters", "battle-board"])
     parser.add_argument("--keep", action="store_true", help="keep the exports and their symbols (to profile them; delete them after)")
     args = parser.parse_args()
+    os.environ["GDNC_SAFE_MODE"] = "0"  # In the games it runs; interpreted ones ignore it.
     # The projects export universal macOS apps: both slices.
     os.environ["GDNC_TOOLCHAIN"] = str(package(link_zig=True, targets=["macos-arm64", "macos-x86_64"]))
     try:

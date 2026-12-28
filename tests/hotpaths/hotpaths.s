@@ -747,6 +747,25 @@ L1:
 L1:
 	b	gdnc::assign_counted(godot::Variant&, godot::Variant const&)@BRANCH26
 
+== hot_assign_member (16 instructions)
+	mov	w8, #0xf7ef
+	movk	w8, #0x90, lsl #16
+	ldr	w9, [x0]
+	mov	w10, #0x1
+	lsl	x9, x10, x9
+	tst	x9, x8
+	b.eq	L1
+	ldr	w9, [x1]
+	lsr	x8, x8, x9
+	tbz	w8, #0x0, L1
+	ldr	q0, [x1]
+	ldr	x8, [x1, #0x10]
+	str	x8, [x0, #0x10]
+	str	q0, [x0]
+	ret
+L1:
+	b	gdnc::assign_variable(godot::Variant&, godot::Variant const&)@BRANCH26
+
 == hot_assign_int (20 instructions)
 	stp	x20, x19, [sp, #-0x20]!
 	stp	x29, x30, [sp, #0x10]
@@ -1056,6 +1075,218 @@ L2:
 	ret
 L3:
 	b	gdnc::assign_name_text_engine(godot::Variant&, godot::Variant const&)@BRANCH26
+
+== hot_string_in (1 instructions)
+	b	gdnc::string_in(godot::Variant&)@BRANCH26
+
+== gdnc::string_in(godot::Variant&) (128 instructions)
+	stp	x20, x19, [sp, #-0x20]!
+	stp	x29, x30, [sp, #0x10]
+	add	x29, sp, #0x10
+	ldr	w8, [x0]
+	adrp	x20, gdnc::internal_inline_native@PAGE21
+	cmp	w8, #0x4
+	b.eq	L10
+	ldrb	w9, [x20] ; gdnc::internal_inline_native@PAGEOFF12
+	cmp	w9, #0x1
+	b.ne	L12
+	adrp	x9, gdnc::empty_string_is_zero@PAGE21
+	ldrb	w9, [x9] ; gdnc::empty_string_is_zero@PAGEOFF12
+	tbz	w9, #0x0, L12
+	cmp	w8, #0x18
+	b.ne	L5
+	ldr	x9, [x0, #0x8]
+	tbz	x9, #0x3f, L9
+	adrp	x9, gdnc::refcount_offset@PAGE21
+	ldr	w9, [x9] ; gdnc::refcount_offset@PAGEOFF12
+	tbnz	w9, #0x1f, L8
+	ldr	x10, [x0, #0x10]
+	add	x11, x10, x9
+	ldapr	w12, [x11]
+	cmp	w12, #0x3
+	b.lo	L2
+	mov	x11, x12
+L1:
+	sub	w13, w12, #0x1
+	add	x14, x10, x9
+	casal	w11, w13, [x14]
+	cmp	w11, w12
+	b.eq	L9
+	mov	x12, x11
+	cmp	w11, #0x2
+	b.hi	L1
+L2:
+	adrp	x11, gdnc::instance_lookup@GOT_LOAD_PAGE21
+	ldr	x11, [x11] ; gdnc::instance_lookup@GOT_LOAD_PAGEOFF12
+	add	x12, x11, #0x20
+	ldaprb	w12, [x12]
+	cmp	w12, #0x1
+	b.ne	L8
+	ldpsw	x12, x13, [x11, #0x18]
+	ldr	x12, [x10, x12]
+	ldr	x13, [x10, x13]
+	orr	x12, x12, x13
+	cbnz	x12, L8
+	ldr	w12, [x11]
+	ldr	x12, [x10, w12, sxtw]
+	cbz	x12, L3
+	ldrsw	x13, [x11, #0x4]
+	ldr	x12, [x12, x13]
+	ldr	x11, [x11, #0x10]
+	cmp	x12, x11
+	b.ne	L8
+L3:
+	add	x11, x10, x9
+	ldapr	w12, [x11]
+	cmp	w12, #0x2
+	b.lo	L8
+	mov	x11, x12
+L4:
+	sub	w13, w12, #0x1
+	add	x14, x10, x9
+	casal	w11, w13, [x14]
+	cmp	w11, w12
+	b.eq	L9
+	mov	x12, x11
+	cmp	w11, #0x2
+	b.hs	L4
+	b	L8
+L5:
+	sub	w9, w8, #0x1b
+	cmp	w9, #0x1
+	b.hi	L7
+	adrp	x9, gdnc::container_refcount_native@PAGE21
+	ldrb	w9, [x9] ; gdnc::container_refcount_native@PAGEOFF12
+	cmp	w9, #0x1
+	b.ne	L8
+	ldr	x9, [x0, #0x8]
+	ldapr	w11, [x9]
+	cmp	w11, #0x2
+	b.lo	L8
+	mov	x10, x11
+L6:
+	sub	w12, w11, #0x1
+	casal	w10, w12, [x9]
+	cmp	w10, w11
+	b.eq	L9
+	mov	x11, x10
+	cmp	w10, #0x2
+	b.hs	L6
+	b	L8
+L7:
+	mov	w9, #0x1
+	lsl	x9, x9, x8
+	mov	w10, #0xf7ef
+	movk	w10, #0x90, lsl #16
+	tst	x9, x10
+	b.ne	L9
+L8:
+	adrp	x9, gdnc::destroy_variant@PAGE21
+	add	x9, x9, #0x0 ; gdnc::destroy_variant@PAGEOFF12
+	ldr	x8, [x9, x8, lsl #3]
+	mov	x19, x0
+	blr	x8
+	mov	x0, x19
+L9:
+	stp	xzr, xzr, [x0, #0x8]
+	mov	w8, #0x4
+	str	w8, [x0]
+L10:
+	ldrb	w8, [x20] ; gdnc::internal_inline_native@PAGEOFF12
+	cmp	w8, #0x1
+	b.ne	L13
+	add	x0, x0, #0x8
+L11:
+	ldp	x29, x30, [sp, #0x10]
+	ldp	x20, x19, [sp], #0x20
+	ret
+L12:
+	mov	x19, x0
+	mov	w1, #0x4
+	bl	gdnc::construct_empty(godot::Variant&, godot::Variant::Type)@BRANCH26
+	ldrb	w8, [x20] ; gdnc::internal_inline_native@PAGEOFF12
+	cmp	w8, #0x1
+	b.ne	L15
+	add	x0, x19, #0x8
+	b	L11
+L13:
+	adrp	x8, godot::VariantInternal::get_internal_func@GOT_LOAD_PAGE21
+	ldr	x8, [x8] ; godot::VariantInternal::get_internal_func@GOT_LOAD_PAGEOFF12
+	ldr	x1, [x8, #0x20]
+L14:
+	ldp	x29, x30, [sp, #0x10]
+	ldp	x20, x19, [sp], #0x20
+	br	x1
+L15:
+	adrp	x8, godot::VariantInternal::get_internal_func@GOT_LOAD_PAGE21
+	ldr	x8, [x8] ; godot::VariantInternal::get_internal_func@GOT_LOAD_PAGEOFF12
+	ldr	x1, [x8, #0x20]
+	mov	x0, x19
+	b	L14
+
+== hot_construct_in (58 instructions)
+	sub	sp, sp, #0x60
+	stp	x20, x19, [sp, #0x40]
+	stp	x29, x30, [sp, #0x50]
+	add	x29, sp, #0x50
+	mov	x3, x2
+	mov	x2, x1
+	mov	x19, x0
+	adrp	x8, gdnc::internal_inline_native@PAGE21
+	ldrb	w8, [x8] ; gdnc::internal_inline_native@PAGEOFF12
+	tbz	w8, #0x0, L4
+	mov	w20, #0xf7ef
+	movk	w20, #0x90, lsl #16
+	stp	xzr, xzr, [sp]
+	str	xzr, [sp, #0x10]
+	mov	x8, sp
+	mov	w9, #0x1c
+	str	w9, [sp]
+	add	x0, x8, #0x8
+	mov	x1, x3
+	blr	x2
+	ldr	w8, [x19]
+	mov	w9, #0x1
+	lsl	x8, x9, x8
+	tst	x8, x20
+	b.eq	L1
+	ldr	w8, [sp]
+	lsr	x9, x20, x8
+	tbz	w9, #0x0, L1
+	ldr	q0, [sp]
+	str	q0, [x19]
+	ldr	x9, [sp, #0x10]
+	str	x9, [x19, #0x10]
+	cmp	w8, #0x4
+	b.hs	L2
+	b	L3
+L1:
+	ldr	x8, [x19, #0x10]
+	ldr	q0, [x19]
+	ldr	q1, [sp]
+	str	q1, [x19]
+	ldr	x9, [sp, #0x10]
+	str	x9, [x19, #0x10]
+	str	q0, [sp]
+	str	x8, [sp, #0x10]
+	ldr	w8, [sp]
+	cmp	w8, #0x4
+	b.lo	L3
+L2:
+	mov	x0, sp
+	bl	gdnc::release_counted(godot::Variant&)@BRANCH26
+L3:
+	ldp	x29, x30, [sp, #0x50]
+	ldp	x20, x19, [sp, #0x40]
+	add	sp, sp, #0x60
+	ret
+L4:
+	mov	x0, x19
+	mov	w1, #0x1c
+	ldp	x29, x30, [sp, #0x50]
+	ldp	x20, x19, [sp, #0x40]
+	add	sp, sp, #0x60
+	b	gdnc::construct_in_engine(godot::Variant&, godot::Variant::Type, void (*)(void*, void const* const*), void const* const*)@BRANCH26
 
 == hot_array_get (72 instructions)
 	sub	sp, sp, #0x40
@@ -2542,6 +2773,123 @@ L15:
 L16:
 	mov	x0, x21
 	b	L1
+
+== gdnc::construct_empty(godot::Variant&, godot::Variant::Type) (106 instructions)
+	sub	sp, sp, #0x30
+	stp	x20, x19, [sp, #0x10]
+	stp	x29, x30, [sp, #0x20]
+	add	x29, sp, #0x20
+	mov	x20, x1
+	mov	x19, x0
+	ldr	w8, [x0]
+	cmp	w8, #0x18
+	b.ne	L5
+	ldr	x9, [x19, #0x8]
+	tbz	x9, #0x3f, L9
+	adrp	x9, gdnc::refcount_offset@PAGE21
+	ldr	w9, [x9] ; gdnc::refcount_offset@PAGEOFF12
+	tbnz	w9, #0x1f, L8
+	ldr	x10, [x19, #0x10]
+	add	x11, x10, x9
+	ldapr	w12, [x11]
+	cmp	w12, #0x3
+	b.lo	L2
+	mov	x11, x12
+L1:
+	sub	w13, w12, #0x1
+	add	x14, x10, x9
+	casal	w11, w13, [x14]
+	cmp	w11, w12
+	b.eq	L9
+	mov	x12, x11
+	cmp	w11, #0x2
+	b.hi	L1
+L2:
+	adrp	x11, gdnc::instance_lookup@GOT_LOAD_PAGE21
+	ldr	x11, [x11] ; gdnc::instance_lookup@GOT_LOAD_PAGEOFF12
+	add	x12, x11, #0x20
+	ldaprb	w12, [x12]
+	cmp	w12, #0x1
+	b.ne	L8
+	ldpsw	x12, x13, [x11, #0x18]
+	ldr	x12, [x10, x12]
+	ldr	x13, [x10, x13]
+	orr	x12, x12, x13
+	cbnz	x12, L8
+	ldr	w12, [x11]
+	ldr	x12, [x10, w12, sxtw]
+	cbz	x12, L3
+	ldrsw	x13, [x11, #0x4]
+	ldr	x12, [x12, x13]
+	ldr	x11, [x11, #0x10]
+	cmp	x12, x11
+	b.ne	L8
+L3:
+	add	x11, x10, x9
+	ldapr	w12, [x11]
+	cmp	w12, #0x2
+	b.lo	L8
+	mov	x11, x12
+L4:
+	sub	w13, w12, #0x1
+	add	x14, x10, x9
+	casal	w11, w13, [x14]
+	cmp	w11, w12
+	b.eq	L9
+	mov	x12, x11
+	cmp	w11, #0x2
+	b.hs	L4
+	b	L8
+L5:
+	sub	w9, w8, #0x1b
+	cmp	w9, #0x1
+	b.hi	L7
+	adrp	x9, gdnc::container_refcount_native@PAGE21
+	ldrb	w9, [x9] ; gdnc::container_refcount_native@PAGEOFF12
+	cmp	w9, #0x1
+	b.ne	L8
+	ldr	x9, [x19, #0x8]
+	ldapr	w11, [x9]
+	cmp	w11, #0x2
+	b.lo	L8
+	mov	x10, x11
+L6:
+	sub	w12, w11, #0x1
+	casal	w10, w12, [x9]
+	cmp	w10, w11
+	b.eq	L9
+	mov	x11, x10
+	cmp	w10, #0x2
+	b.hs	L6
+	b	L8
+L7:
+	mov	w9, #0x1
+	lsl	x9, x9, x8
+	mov	w10, #0xf7ef
+	movk	w10, #0x90, lsl #16
+	tst	x9, x10
+	b.ne	L9
+L8:
+	adrp	x9, gdnc::destroy_variant@PAGE21
+	add	x9, x9, #0x0 ; gdnc::destroy_variant@PAGEOFF12
+	ldr	x8, [x9, x8, lsl #3]
+	mov	x0, x19
+	blr	x8
+L9:
+	str	wzr, [x19]
+	adrp	x8, _variant_construct@GOT_LOAD_PAGE21
+	ldr	x8, [x8] ; _variant_construct@GOT_LOAD_PAGEOFF12
+	ldr	x8, [x8]
+	add	x4, sp, #0x4
+	mov	x0, x20
+	mov	x1, x19
+	mov	x2, #0x0
+	mov	w3, #0x0
+	blr	x8
+	ldp	x29, x30, [sp, #0x20]
+	ldp	x20, x19, [sp, #0x10]
+	add	sp, sp, #0x30
+	ret
 
 == gdnc::dictionary_element(godot::Variant const&, godot::Variant::Type, long long, unsigned char const*, unsigned char const*&) (234 instructions)
 	sub	sp, sp, #0x80

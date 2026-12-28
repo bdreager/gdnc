@@ -359,6 +359,7 @@ class ScriptEmitter {
 	String fold_expr(const Ref<Fold> &p_fold);
 	String container_script(const Variant &p_script);
 	void emit_operator_at_place(const IRAddress &p_target, Variant::Operator p_op, const String &p_message, const String &p_a, const String &p_b, bool p_string_literal = false);
+	void emit_untyped_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress &p_right);
 	void note_used(const String &p_text, const char *p_how);
 	void note_constant(const Variant &p_value);
 	String message_name(const String &p_name) const;
@@ -400,6 +401,7 @@ class ScriptEmitter {
 	String read(const IRAddress &p_address);
 	String read_native(const IRAddress &p_address);
 	String write(const IRAddress &p_address);
+	String copied_member(const IRAddress &p_target, const IRAddress &p_source);
 	static bool is_variant_variable(const IRAddress &p_address);
 	// A Variant variable typed as an object, a String, an Array...: whatever
 	// it holds has reference counts (gdnc::assign_to_counted()).
@@ -427,6 +429,7 @@ class ScriptEmitter {
 	static String inline_operator(Variant::Operator p_op, Variant::Type p_left, Variant::Type p_right, const String &p_a, const String &p_b);
 	bool emit_value_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress *p_right);
 	bool is_heap_builtin(const IRAddress &p_address);
+	String declared_type_check(const IRAddress &p_value);
 	String operand_storage(const IRAddress &p_address, bool p_heap, const String &p_name);
 	static String plain_field(Variant::Type p_type, const StringName &p_name);
 	bool emit_value_member(const IROp &p_op, bool p_set);
@@ -456,6 +459,7 @@ class ScriptEmitter {
 	static bool takes_heap_result(const IRAddress &p_target, Variant::Type p_type);
 	String property_storage(const MethodBind *p_bind, bool p_set, const IRAddress &p_value);
 	String property_argument(const IRAddress &p_value, const String &p_storage, Kind p_kind);
+	bool tests_property_type(const IRAddress &p_value, Kind p_kind);
 	static Kind setter_kind(const MethodBind *p_bind);
 	bool emit_untyped_field(const IROp &p_op);
 	bool is_object_argument(const IRAddress &p_arg, const PropertyInfo &p_info) const;
@@ -576,6 +580,8 @@ class ScriptEmitter {
 	// `%` ops with an operand typed by infer_local_types(): OPCODE_OPERATOR's in
 	// the source, so a String format's errors stop the function in debug.
 	HashSet<int> untyped_format_ops;
+	// Calls, constructions and operators with an argument or operand it typed.
+	HashSet<int> untyped_argument_ops;
 	// Typed locals held natively, shown null until written (l<slot>_w).
 	HashSet<uint32_t> typed_native_locals;
 	void find_typed_native_locals();
@@ -602,6 +608,7 @@ class ScriptEmitter {
 	String index_failure(const String &p_base, const String &p_index, const IRAddress &p_value, bool p_set);
 	bool emit_value_index(const IRAddress &p_base, const IRAddress &p_index, const IRAddress &p_value, bool p_set);
 	bool emit_keyed(const IROp &p_op, bool p_set);
+	bool emit_keyed_lookup(const IROp &p_op, bool p_set);
 
 	// Member templates, defined here for the files that call them.
 
@@ -624,6 +631,32 @@ class ScriptEmitter {
 		return true;
 	}
 
+	// Whether the interpreter makes the current op's call by each value's own
+	// type. It goes by the static types (a validated call) only with every
+	// argument given, each typed in the source, and no Variant parameter.
+	template <typename ParameterType>
+	bool goes_by_value(const Vector<IRAddress> &p_args, int p_count, ParameterType p_parameter) const {
+		bool by_value = p_args.size() != p_count || untyped_argument_ops.has(current_op);
+		for (int i = 0; i < p_args.size(); i++) {
+			by_value = by_value || !p_args[i].type.has_type() || p_parameter(i) == Variant::NIL;
+		}
+		return by_value;
+	}
+	// The tests (declared_type_check()) such a call needs before compiled code
+	// passes its arguments by their static types. A Variant parameter takes
+	// any value.
+	template <typename ParameterType>
+	Vector<String> own_type_checks(const Vector<IRAddress> &p_args, int p_count, ParameterType p_parameter) {
+		Vector<String> checks;
+		for (int i = 0; goes_by_value(p_args, p_count, p_parameter) && i < p_args.size(); i++) {
+			const String check = p_parameter(i) == Variant::NIL ? String() : declared_type_check(p_args[i]);
+			if (!check.is_empty()) {
+				checks.push_back(check);
+			}
+		}
+		return checks;
+	}
+
 	// A validated engine method call with native arguments and result
 	// (ptrcall, §6.3), when every argument and the result are int, float,
 	// bool or a fixed-size math value held natively, or a builtin stored on
@@ -632,7 +665,8 @@ class ScriptEmitter {
 	// (is_object_argument()), each with exactly the method's types, or any
 	// value for a Variant parameter or result, and every argument is given
 	// or has a default can_pass_defaults() passes. A freed object takes the Variant call
-	// (`p_variant_call`), which reports it. Emits the call inside the
+	// (`p_variant_call`), which reports it, and so does a value the interpreter
+	// converts (own_type_checks()). Emits the call inside the
 	// caller's block and returns true; otherwise emits nothing and returns
 	// false, and the Variant call is used.
 	template <typename VariantCall>
@@ -688,17 +722,18 @@ class ScriptEmitter {
 			}
 		}
 		const IRAddress &base = address(p_op, "base");
-		Vector<String> objects_valid;
+		Vector<String> checks;
 		for (int i = 0; i < args.size(); i++) {
 			if (args[i].mode == Address::SELF && is_object_argument(args[i], bind->get_argument_info(i))) {
 				line(vformat("GDExtensionObjectPtr o%d = self->owner.object();", i)); // Alive while its function runs.
 			} else if (is_object_argument(args[i], bind->get_argument_info(i))) {
 				line(vformat("GDExtensionObjectPtr o%d = nullptr;", i));
-				objects_valid.push_back(vformat("gdnc::object_argument(gdnc::as_variant(%s), o%d)", read(args[i]), i));
+				checks.push_back(vformat("gdnc::object_argument(gdnc::as_variant(%s), o%d)", read(args[i]), i));
 			}
 		}
-		if (!objects_valid.is_empty()) {
-			line(vformat("if (%s) {", String(" && ").join(objects_valid)));
+		checks.append_array(own_type_checks(args, count, parameter));
+		if (!checks.is_empty()) {
+			line(vformat("if (%s) {", String(" && ").join(checks)));
 			depth++;
 		}
 		line(vformat("static gdnc::MethodBindCache cache = { %s, %s, INT64_C(%d), nullptr };", c_string(p_class), c_string(p_method), (int64_t)p_op.method_hash));
@@ -751,7 +786,7 @@ class ScriptEmitter {
 		} else if (bind->has_return() && target.mode != Address::NIL) {
 			line(store(target, moved.is_empty() ? String("std::move(ret)") : moved));
 		}
-		if (!objects_valid.is_empty()) {
+		if (!checks.is_empty()) {
 			depth--;
 			line("} else {");
 			depth++;

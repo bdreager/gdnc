@@ -1772,10 +1772,32 @@ bool ScriptEmitter::open_dictionary_add() {
 	return true;
 }
 
+// A packed array indexed by an untyped local the compiler typed
+// (keyed_index_ops): the interpreter keys by the type the base holds, so
+// emit_indexed(), which reads it as the declared one, only where it holds it.
 bool ScriptEmitter::emit_keyed(const IROp &p_op, bool p_set) {
-	if (emit_indexed(p_op, p_set)) {
-		return true;
+	const IRAddress &indexed = address(p_op, p_set ? "target" : "source");
+	const bool packed = is_heap_builtin(indexed) && indexed.type.builtin_type >= Variant::PACKED_BYTE_ARRAY && indexed.type.builtin_type <= Variant::PACKED_VECTOR4_ARRAY;
+	const String held = packed && keyed_index_ops.has(current_op) ? declared_type_check(indexed) : String();
+	if (held.is_empty()) {
+		return emit_indexed(p_op, p_set) || emit_keyed_lookup(p_op, p_set);
 	}
+	line(vformat("if (%s) {", held));
+	depth++;
+	if (!emit_indexed(p_op, p_set)) {
+		emit_keyed_lookup(p_op, p_set);
+	}
+	depth--;
+	line("} else {");
+	depth++;
+	emit_keyed_lookup(p_op, p_set);
+	depth--;
+	line("}");
+	return true;
+}
+
+// GET_KEYED and SET_KEYED: the element by the type the base holds.
+bool ScriptEmitter::emit_keyed_lookup(const IROp &p_op, bool p_set) {
 	const bool direct = !p_set && is_variant_variable(address(p_op, "target")); // Read straight into the variable.
 	const Kind target_kind = p_set ? Kind::VARIANT : kind_of(address(p_op, "target").type);
 	const bool native = is_native(target_kind);
@@ -2852,6 +2874,15 @@ void ScriptEmitter::infer_local_types() {
 		// not typed in the source, whatever the index.
 		if (((ops[i].op == StringName("get") || ops[i].op == StringName("set")) && inferred(i, "index")) || (ops[i].op == StringName("set") && inferred(i, "source"))) {
 			keyed_index_ops.insert(i);
+		}
+		for (const IRAddress &arg : list(ops[i], "args")) {
+			const int64_t use = key_of(i, arg);
+			if (use >= 0 && types[uint32_t(use)] != VARIANT) {
+				untyped_argument_ops.insert(i);
+			}
+		}
+		if (ops[i].op == StringName("binary_operator") && (inferred(i, "left") || inferred(i, "right"))) {
+			untyped_argument_ops.insert(i);
 		}
 		if (ops[i].op == StringName("binary_operator") && operator_from_name(text(ops[i], "operator")) == Variant::OP_MODULE && (inferred(i, "left") || inferred(i, "right"))) {
 			untyped_format_ops.insert(i);

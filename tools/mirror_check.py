@@ -11,7 +11,7 @@ answers by name), and a struct the extension API does not describe
 or opcode GDNC's sources name ("as GDScript::_new()", "OPCODE_AWAIT") must
 be watched here or listed in NOT_COPIES: the check fails on any other. Layouts read from the
 engine's memory are not listed here: the library finds and checks those
-when it loads, and conformance.py fails if any falls back.
+when it loads, and conformance.py --fast fails if any falls back.
 
 Each entry below names an engine snippet (a function, struct, macro or
 whole file of thirdparty/godot) and GDNC's copy of it. The reviewed text of
@@ -381,6 +381,9 @@ MIRRORS = [
     # A script that fails to load: GDScript::reload()'s analysis errors, and its loader's error.
     ("engine_gdscript_reload_analysis_errors", "modules/gdscript/gdscript.cpp", "lines:5", r"^\t\tconst List<GDScriptParser::ParserError>::Element \*e = parser\.get_errors\(\)\.front\(\);", "bridge/src/class_info.cpp: fails_to_load_here()"),
     ("engine_resourceformatloadergdscript_load", "modules/gdscript/gdscript_resource_format.cpp", "lines:8", r"^Ref<Resource> ResourceFormatLoaderGDScript::load\(", "bridge/src/class_info.cpp: fails_to_load_here()"),
+    # What an export leaves for a compiled script: the file names, and an empty file GDScript's loader takes.
+    ("engine_gdscriptexportplugin__export_file", "modules/gdscript/register_types.cpp", "block", r"^\tvirtual void _export_file\(", "bridge/src/gdnc_export_plugin.cpp: _export_file()"),
+    ("engine_resourceformatloadergdscript_get_dependencies", "modules/gdscript/gdscript_resource_format.cpp", "block", r"^void ResourceFormatLoaderGDScript::get_dependencies\(", "bridge/src/gdnc_export_plugin.cpp: _export_file()"),
     # The compile error GDScript::reload() prints, which gdnc reports as its own (first_reload_error()).
     ("engine_gdscript_reload_compile_error", "modules/gdscript/gdscript.cpp", "lines:1", r'_err_print_error\("GDScript::reload", .*"Compile Error: "', "compiler/modules/gdnc/gdnc_compiler.cpp: first_reload_error()"),
     ("engine_gdscriptbytecodegenerator_clear_address", "modules/gdscript/gdscript_byte_codegen.cpp", "block", r"^\S[^;]*\bGDScriptByteCodeGenerator::clear_address\(", "compiler/modules/gdnc/gdnc_emitter_flow.cpp"),
@@ -430,6 +433,8 @@ MIRRORS = [
     ("engine_refcounted_reference", "core/object/ref_counted.cpp", "block", r"^\S[^;]*\bRefCounted::reference\(", "bridge/src/gdnc_runtime_locals.h"),
     ("engine_remotedebugger_debug", "core/debugger/remote_debugger.cpp", "lines:3", r'members\.push_back\("self"\);', "bridge/src/gdnc_language.cpp"),
     ("engine_resourceloader__load", "core/io/resource_loader.cpp", "block", r"^\S[^;]*\bResourceLoader::_load\(", "bridge/src/gdnc_loader.cpp; bridge/src/gdnc_loader.h"),
+    ("engine_resourceloader_exists", "core/io/resource_loader.cpp", "block", r"^\S[^;]*\bResourceLoader::exists\(", "bridge/src/gdnc_loader.cpp"),
+    ("engine_resourceloader_get_dependencies", "core/io/resource_loader.cpp", "block", r"^\S[^;]*\bResourceLoader::get_dependencies\(", "bridge/src/gdnc_export_plugin.cpp"),
     ("engine_scenetree_quit", "scene/main/scene_tree.cpp", "block", r"^\S[^;]*\bSceneTree::quit\(", "bridge/src/gdnc_editor_plugin.cpp"),
     ("engine_variant_call_utility_function", "core/variant/variant_utility.cpp", "block", r"^\S[^;]*\bVariant::call_utility_function\(", "bridge/src/gdnc_runtime_calls.h; bridge/src/gdnc_runtime_conversions.h; compiler/modules/gdnc/gdnc_emitter_values.cpp"),
     ("engine_variant_evaluate", "core/variant/variant_op.cpp", "block", r"^\S[^;]*\bVariant::evaluate\(", "bridge/src/gdnc_runtime_assign.h; bridge/src/gdnc_runtime_builtins.h; bridge/src/gdnc_runtime_constants.h; bridge/src/gdnc_runtime_operators.h"),

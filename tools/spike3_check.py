@@ -159,7 +159,7 @@ def check_local_specialisation():
     cpp = emit_local_scripts("node_creation.gd")
     if cpp.count("gdnc::format_decimal(") != 3 or "gdnc::format_validated(" not in cpp:
         raise CheckFailed("local specialisation: plain and formatted decimal labels")
-    if '"set_name"' not in cpp or "const StringName direct(" not in cpp:
+    if '"set_name"' not in cpp or "const StringName direct = property_typed ? StringName(*gdnc::internal_value<String>(" not in cpp:
         raise CheckFailed("local specialisation: node name conversion")
 
     cpp = emit_local_scripts("await_self.gd")

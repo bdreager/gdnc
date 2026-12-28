@@ -1,7 +1,11 @@
 # Benchmarks
 
 How much faster a GDNC-compiled game runs than the same game interpreted,
-measured on what players run: release exports (requirements.md §6.6).
+measured on release exports (requirements.md §6.6).
+
+**Every figure here was measured with [safe mode](exporting.md#safe-mode)
+off**, so with GDNC's shortcuts into the engine's memory. Safe mode is on by
+default, and a game exported with it is slower than these figures say.
 
 ## Latest: release exports
 
@@ -396,7 +400,8 @@ into the engine except where the last two columns say beside:
 
 `python3 tools/bench.py` exports `tests/bench` for macOS in
 release twice: interpreted (Godot's stock release template, scripts as
-GDScript) and compiled (the GDNC export plugin). Each app runs five times by default (nine for the table
+GDScript) and compiled (the GDNC export plugin), which it runs with safe
+mode off. Each app runs five times by default (nine for the table
 above), interpreted and compiled runs alternating so that drift in the
 machine's speed falls on both, and calls every benchmark six times per run. The
 desktop table shows the median of the later calls: the first differs little

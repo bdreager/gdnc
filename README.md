@@ -1,3 +1,8 @@
+> **This is a fork of [gdnc](https://github.com/anomaleigh/gdnc)** with its
+> own fixes and releases. Its base is upstream's `v1.0.0-rc6.5` (`4a0d145`),
+> as of 2026-12-22. Below this notice is upstream's text, except the sentence
+> under Strengths saying the speed figures were measured with safe mode off.
+
 # GDNC: GDScript Native Compiler
 
 GDNC compiles a Godot project's GDScript to C++ when you export it, and
@@ -27,7 +32,9 @@ GDNC 1.0 targets Godot 4.8 stable.
   that hold one type, as code often has them, 3.0–250×), and engine-heavy code
   1.4–2.2×, since most of its time is spent in the engine. Web exports have
   [their own figures](docs/benchmarks.md#web-exports): the same matches run
-  5.3× faster there.
+  5.3× faster there. All of this was measured with
+  [safe mode](docs/exporting.md#safe-mode) off; it is on by default, and
+  slower.
 - **Nothing new to learn.** No annotations, no special subset, no changes
   to your scripts. You write, run and debug GDScript as usual: F5 still
   runs interpreted, with hot reload.

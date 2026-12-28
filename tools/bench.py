@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Benchmark compiled GDScript against the interpreter (requirements.md §6.6).
 
-Measures what players run: tests/bench exported for macOS in release, once
-interpreted (the stock release template, scripts as GDScript) and once
-compiled (the GDNC export plugin). Runs both apps several times, alternating,
-and reports the median time of each benchmark, called several times per
-run (timings()). Every call's result must be identical in both builds.
+Measures tests/bench exported for macOS in release, once interpreted (the
+stock release template, scripts as GDScript) and once compiled (the GDNC
+export plugin), run with safe mode (docs/exporting.md) off whatever the
+default: docs/benchmarks.md holds the figures of the fast paths. Runs both
+apps several times, alternating, and reports the median time of each
+benchmark, called several times per run (timings()). Every call's result
+must be identical in both builds.
 
 With --template-ab, both exports are compiled instead: one on the pinned
 Godot's release template, one on another release's (its macos.zip, from
@@ -297,6 +299,7 @@ def main():
     if args.self_test:
         self_test()
         return 0
+    os.environ["GDNC_SAFE_MODE"] = "0"  # In the games it runs; interpreted ones ignore it.
     try:
         try:
             interpreted, compiled = release_runs(args.runs, args.template_ab and args.template_ab.resolve(), args.ab and args.ab.resolve(), args.debugger)

@@ -369,6 +369,11 @@ bool first_load(const CompiledClass *p_compiled) {
 	return first;
 }
 
+bool already_loaded(const CompiledClass *p_compiled) {
+	std::lock_guard<std::mutex> lock(loaded_mutex);
+	return p_compiled->loaded;
+}
+
 bool load_dependencies(const CompiledClass *p_compiled) {
 	bool failed = false;
 	loading_dependencies.push_back(p_compiled);
@@ -516,6 +521,10 @@ bool initialising_here(const CompiledClass *p_compiled) {
 	return p_compiled->static_init_state == 1 && static_init_owner == std::this_thread::get_id();
 }
 
+bool loading_here(const CompiledClass *p_compiled) {
+	return std::find(loading_dependencies.begin(), loading_dependencies.end(), p_compiled) != loading_dependencies.end() || initialising_here(p_compiled);
+}
+
 void reload_class(const CompiledClass *p_compiled) {
 	const std::thread::id self = std::this_thread::get_id();
 	bool outermost;
@@ -597,7 +606,27 @@ void intern_loaded_script(const ClassInfo *p_info, const Variant &p_script) {
 	}
 }
 
+Variant gdc_script(const CompiledClass *p_compiled, bool p_loaded) {
+	std::lock_guard<std::mutex> lock(compiled_scripts_mutex);
+	Ref<GDNCScript> script = p_compiled->gdc_script;
+	if (script.is_null()) {
+		script.instantiate();
+		p_compiled->gdc_script = script;
+	}
+	// Once, under the lock: setting it again frees what the first set, which
+	// another thread may be using.
+	if (p_loaded && script->get_compiled_class() == nullptr) {
+		script->set_compiled_class(p_compiled);
+	}
+	return script;
+}
+
 void release_scripts() {
+	if (registry != nullptr) {
+		for (const KeyValue<String, CompiledClass> &entry : *registry) {
+			entry.value.gdc_script = Variant();
+		}
+	}
 	if (compiled_scripts != nullptr) {
 		for (const KeyValue<const ClassInfo *, Variant *> &entry : *compiled_scripts) {
 			entry.key->interned_script.store(nullptr, std::memory_order_release);

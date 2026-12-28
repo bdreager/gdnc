@@ -285,6 +285,8 @@ struct CompiledClass {
 	mutable uint8_t static_init_state = 0;
 	// Loaded, by the resource loader or as a dependency (first_load()).
 	mutable bool loaded = false;
+	// See gdc_script(); under the mutex of the scripts' table.
+	mutable godot::Variant gdc_script;
 	// `methods` and `properties` again, keyed by each name's identity
 	// (name_id()), for the calls the engine makes into scripts: hashing or
 	// comparing a godot-cpp StringName is an engine call each, looking up an
@@ -395,6 +397,9 @@ void ensure_static_init(const CompiledClass *p_compiled);
 // dependency, and on a load that ignores the cache; other loads find it.
 bool first_load(const CompiledClass *p_compiled);
 
+// Whether the script is loaded, itself or as another's dependency.
+bool already_loaded(const CompiledClass *p_compiled);
+
 // Prints what Godot printed compiling the script (ClassInfo::load_errors),
 // as it does each time it loads or reloads it; with `p_preload` (its first
 // load), loading its preloaded resources among them, as GDScript's analyser
@@ -443,6 +448,11 @@ void cancel_coroutines(const CompiledClass *p_compiled);
 // where reloading it again does nothing (GDScript::reload()'s `reloading`).
 bool initialising_here(const CompiledClass *p_compiled);
 
+// Whether this thread is loading the script: its dependencies
+// (load_dependencies()) or its static initialisation. The engine refuses to
+// load it again there, as a cycle.
+bool loading_here(const CompiledClass *p_compiled);
+
 // What GDScript::reload() does in an exported game: it compiles the script
 // (print_load_errors(), cancel_coroutines()), then every static variable of the class and its inner classes back to its
 // type's default value, then the class's static initialisation (initial
@@ -463,8 +473,15 @@ const godot::Variant *intern_compiled_script(const ClassInfo *p_info);
 // load of the same path then would fail ("Error loading resource").
 void intern_loaded_script(const ClassInfo *p_info, const godot::Variant &p_script);
 
-// Releases the scripts intern_compiled_script() created. Call at the start
-// of deinitialisation, while the script language still exists.
+// The GDNCScript of the `.gdc` file an export remaps the script to, made on
+// first use and kept until release_scripts(); given its class once
+// `p_loaded`, that the script itself loaded. Any thread may call it.
+// GDScriptCache keeps the one script of every path it was asked for too.
+godot::Variant gdc_script(const CompiledClass *p_compiled, bool p_loaded);
+
+// Releases the scripts intern_compiled_script() and gdc_script() created.
+// Call at the start of deinitialisation, while the script language still
+// exists.
 void release_scripts();
 
 // Frees the registry. Call during deinitialisation, while StringNames can

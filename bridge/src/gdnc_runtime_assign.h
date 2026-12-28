@@ -6,26 +6,17 @@
 
 namespace gdnc {
 
-// Whether this engine's Variant has the layout these helpers assume.
+// Safe mode (docs/exporting.md): the engine's memory beyond a Variant's own
+// type and simple value is left to the engine. Set before
+// check_variant_layout(), and never after.
+[[gnu::visibility("hidden")]] extern bool safe_mode;
+// Whether this engine's Variant has the layout these helpers assume. Then
+// finds what else can be read natively, or in safe mode leaves all of it off.
 bool check_variant_layout();
 
 // `r_target = Variant()`.
 inline void clear(godot::Variant &r_target) {
 	release(r_target);
-}
-
-// The String `r_target` holds, for an engine operator to write its result
-// into (as OPERATOR_VALIDATED writes into its target's String after
-// VariantTypeChanger): anything else is released first and replaced with an
-// empty String, a null data pointer, as String() is.
-inline godot::String *string_in(godot::Variant &r_target) {
-	if (type_of(r_target) != godot::Variant::STRING) {
-		release(r_target);
-		std::memset(reinterpret_cast<uint8_t *>(r_target._native_ptr()) + 8, 0, sizeof(godot::Variant) - 8);
-		const int32_t type = godot::Variant::STRING;
-		std::memcpy(r_target._native_ptr(), &type, sizeof(type));
-	}
-	return internal_pointer<godot::String>(r_target);
 }
 
 // `r_target = []` or `{}` (OPCODE_CONSTRUCT_ARRAY/DICTIONARY with no
@@ -34,6 +25,25 @@ inline void construct_empty(godot::Variant &r_target, godot::Variant::Type p_typ
 	release(r_target);
 	GDExtensionCallError error;
 	godot::gdextension_interface::variant_construct(static_cast<GDExtensionVariantType>(p_type), r_target._native_ptr(), nullptr, 0, &error);
+}
+
+// The String `r_target` holds, for an engine operator to write its result
+// into (as OPERATOR_VALIDATED writes into its target's String after
+// VariantTypeChanger): anything else is released first and replaced with an
+// empty String, a null data pointer, as String() is; made by the engine
+// where that layout is not known.
+inline godot::String *string_in(godot::Variant &r_target) {
+	if (type_of(r_target) != godot::Variant::STRING) {
+		if (!internal_inline_native || !empty_string_is_zero) [[unlikely]] {
+			construct_empty(r_target, godot::Variant::STRING);
+			return internal_pointer<godot::String>(r_target);
+		}
+		release(r_target);
+		std::memset(reinterpret_cast<uint8_t *>(r_target._native_ptr()) + 8, 0, sizeof(godot::Variant) - 8);
+		const int32_t type = godot::Variant::STRING;
+		std::memcpy(r_target._native_ptr(), &type, sizeof(type));
+	}
+	return internal_pointer<godot::String>(r_target);
 }
 
 // Whether an engine method writes an Array or Dictionary result over a null
@@ -538,6 +548,38 @@ inline void assign(godot::Variant &r_target, const Constant<T> &p_value) {
 	assign(r_target, p_value.variant);
 }
 
+// A variable as the source of an assign(), copied where it is, as
+// OPCODE_ASSIGN copies it (Variant::operator=()): over a value of another
+// type, the old value is released before the variable is read, so the target
+// gets what a predelete run by that release left in it. Only for a variable
+// that release cannot free (ScriptEmitter::copied_member()): assign() of
+// anything else reads its value first.
+template <typename T>
+struct SourceVariable {
+	const T &value;
+};
+template <typename T>
+inline SourceVariable<T> source_variable(const T &p_value) {
+	return SourceVariable<T>{ p_value };
+}
+void assign_variable(godot::Variant &r_target, const godot::Variant &p_value);
+template <typename T>
+inline void assign(godot::Variant &r_target, const SourceVariable<T> &p_source) {
+	if constexpr (std::is_same_v<T, godot::Variant>) {
+		if (is_trivial(type_of(r_target)) && is_trivial(type_of(p_source.value))) {
+			std::memcpy(r_target._native_ptr(), p_source.value._native_ptr(), sizeof(godot::Variant));
+			return;
+		}
+		assign_variable(r_target, p_source.value);
+	} else {
+		const godot::Variant::Type type = type_of(r_target);
+		if (type != godot::internal::VariantInternalType<T>::type && !is_trivial(type)) {
+			release_counted(r_target);
+		}
+		assign(r_target, p_source.value);
+	}
+}
+
 // Variant::can_convert_strict() for the type `p_value` holds, without an
 // engine call when it already holds `p_type` (the usual case: a value
 // stored in a variable or parameter of its own type).
@@ -581,12 +623,15 @@ inline void assign(godot::Variant &r_target, const Conversion &p_conversion) {
 }
 // assign() into a variable whose type always holds reference counts (an
 // object, a String, an Array...): a Variant value goes straight to
-// assign_counted(), past an inline test that would fail and, in a loop,
-// keep its type mask in a register; anything else is assign()'s.
+// assign_counted() (a SourceVariable to assign_variable()), past an inline
+// test that would fail and, in a loop, keep its type mask in a register;
+// anything else is assign()'s.
 template <typename V>
 inline void assign_to_counted(godot::Variant &r_target, V &&p_value) {
 	if constexpr (std::is_lvalue_reference_v<V> && std::is_same_v<std::decay_t<V>, godot::Variant>) {
 		assign_counted(r_target, p_value);
+	} else if constexpr (std::is_same_v<std::decay_t<V>, SourceVariable<godot::Variant>>) {
+		assign_variable(r_target, p_value.value);
 	} else {
 		assign(r_target, std::forward<V>(p_value));
 	}

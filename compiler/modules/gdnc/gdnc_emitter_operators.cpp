@@ -211,10 +211,37 @@ bool ScriptEmitter::emit_value_operator(const IRAddress &p_target, Variant::Oper
 }
 
 // Whether `p_address` is typed with a builtin type a Variant stores on
-// the heap (String, Array, Dictionary...): held in a Variant, which
-// always holds that type.
+// the heap (String, Array, Dictionary...): held in a Variant, which holds
+// that type but for the values declared_type_check() tests for.
 bool ScriptEmitter::is_heap_builtin(const IRAddress &p_address) {
 	return kind_of(p_address.type) == Kind::VARIANT && p_address.type.kind == GDScriptDataType::BUILTIN && p_address.type.builtin_type != Variant::NIL && p_address.type.builtin_type != Variant::OBJECT;
+}
+
+// The test that heap-stored builtin `p_value` holds its static type, or an
+// empty String where it is sure to. The analyser does not convert the array
+// literals (or other expressions it folds late) inside a typed constant:
+// `const NAMES: Dictionary[int, PackedStringArray] = { 1: ["a"] }` holds an
+// Array, which `NAMES[key]` gives out as a PackedStringArray. The
+// interpreter converts it where it looks at the value's own type: as an
+// argument (GDScriptFunction::call()), or set by name.
+String ScriptEmitter::declared_type_check(const IRAddress &p_value) {
+	if (!is_heap_builtin(p_value) || is_typed_container(p_value.type)) {
+		return String(); // A typed container's elements are checked where it is assigned.
+	}
+	if (p_value.mode == Address::CONSTANT && !p_value.fold.is_valid() && p_value.constant.get_type() == p_value.type.builtin_type) {
+		return String();
+	}
+	if (p_value.mode == Address::FUNCTION_PARAMETER && param_unwritten(*function, param_position(p_value.slot))) {
+		return String(); // Converted when the function was called.
+	}
+	bool converts = false;
+	for (int from = Variant::NIL + 1; from < Variant::VARIANT_MAX; from++) {
+		converts = converts || (from != p_value.type.builtin_type && Variant::can_convert_strict(Variant::Type(from), p_value.type.builtin_type));
+	}
+	if (!converts) {
+		return String(); // A Dictionary, say: the analyser lets no other type through.
+	}
+	return vformat("gdnc::type_of(gdnc::as_variant(%s)) == %s", read(p_value), type_enum(p_value.type.builtin_type));
 }
 
 // An lvalue holding operand `p_address` natively, for the engine's
@@ -547,9 +574,9 @@ bool ScriptEmitter::emit_value_method(const IROp &p_op, const String &p_name) {
 // validates only calls whose every argument has exactly the parameter's
 // builtin type (IS_BUILTIN_TYPE); a call with a Variant parameter
 // (`dictionary.get(key, default)`, `array.has(value)`) it makes by name
-// (OPCODE_CALL), which, the base's type being known, reaches the same
-// method with the same arguments, as a Variant parameter takes any
-// value: compiled code calls it directly.
+// (OPCODE_CALL), as one that leaves out a default or passes an untyped
+// local. Compiled code calls the same method directly, where the base and
+// the arguments hold their static types (own_type_checks()).
 bool ScriptEmitter::emit_variant_builtin_method(const IROp &p_op, const String &p_name) {
 	const IRAddress &base = address(p_op, "base");
 	const IRAddress &target = address(p_op, "target");
@@ -652,6 +679,15 @@ bool ScriptEmitter::emit_variant_builtin_method(const IROp &p_op, const String &
 		}
 		return true;
 	}
+	const auto parameter = [&](int i) { return Variant::get_builtin_method_argument_type(type, name, i); };
+	Vector<String> checks = own_type_checks(args, count, parameter);
+	if (const String check = declared_type_check(base); !check.is_empty() && goes_by_value(args, count, parameter)) {
+		checks.push_back(check);
+	}
+	if (!checks.is_empty()) {
+		line(vformat("if (%s) {", String(" && ").join(checks)));
+		depth++;
+	}
 	line("{");
 	depth++;
 	line(vformat("static const GDExtensionPtrBuiltInMethod method = gdnc::ptr_builtin_method(%s, %s, INT64_C(%d));", type_enum(type), cached_name(name), (int64_t)Variant::get_builtin_method_hash(type, name)));
@@ -741,6 +777,14 @@ bool ScriptEmitter::emit_variant_builtin_method(const IROp &p_op, const String &
 	}
 	depth--;
 	line("}");
+	if (!checks.is_empty()) {
+		depth--;
+		line("} else {");
+		depth++;
+		emit_dynamic_call(p_op, p_name);
+		depth--;
+		line("}");
+	}
 	return true;
 }
 
@@ -940,14 +984,36 @@ bool ScriptEmitter::emit_binary_operator_known(const IROp &p_op, const IRAddress
 	// interpreter's OPCODE_OPERATOR, whose debug build stops at a format
 	// error (gdnc::evaluate_at()).
 	const bool untyped_format = untyped_format_ops.has(current_op) && left.type.kind == GDScriptDataType::BUILTIN && (left.type.builtin_type == Variant::STRING || left.type.builtin_type == Variant::STRING_NAME);
-	if (!untyped_format && emit_value_operator(target, op, left, &right)) {
-		return true;
+	// With an operand untyped in the source, the interpreter goes by the types
+	// both hold: the other one is tested first (declared_type_check()).
+	String held;
+	if (!untyped_format && untyped_argument_ops.has(current_op)) {
+		held = is_heap_builtin(left) ? declared_type_check(left) : declared_type_check(right);
 	}
-	const String message = vformat("gdnc::operator_error(Variant::%s, gdnc::as_variant(%s), gdnc::as_variant(%s))", OPERATOR_ENUMS[op], a, b);
-	const bool string_literal = (op == Variant::OP_EQUAL || op == Variant::OP_NOT_EQUAL) && !left.type.has_type() &&
-			right.mode == Address::CONSTANT && right.fold.is_null() && right.constant.get_type() == Variant::STRING;
-	emit_operator_at_place(target, op, message, variant_operand(left), variant_operand(right), string_literal);
+	if (!held.is_empty()) {
+		line(vformat("if (!(%s)) {", held));
+		depth++;
+		emit_untyped_operator(target, op, left, right);
+		depth--;
+		line("} else {");
+		depth++;
+	}
+	if (untyped_format || !emit_value_operator(target, op, left, &right)) {
+		emit_untyped_operator(target, op, left, right);
+	}
+	if (!held.is_empty()) {
+		depth--;
+		line("}");
+	}
 	return true;
+}
+
+// The operator on what both operands hold (emit_operator_at_place()).
+void ScriptEmitter::emit_untyped_operator(const IRAddress &p_target, Variant::Operator p_op, const IRAddress &p_left, const IRAddress &p_right) {
+	const String message = vformat("gdnc::operator_error(Variant::%s, gdnc::as_variant(%s), gdnc::as_variant(%s))", OPERATOR_ENUMS[p_op], read(p_left), read(p_right));
+	const bool string_literal = (p_op == Variant::OP_EQUAL || p_op == Variant::OP_NOT_EQUAL) && !p_left.type.has_type() &&
+			p_right.mode == Address::CONSTANT && p_right.fold.is_null() && p_right.constant.get_type() == Variant::STRING;
+	emit_operator_at_place(p_target, p_op, message, variant_operand(p_left), variant_operand(p_right), string_literal);
 }
 
 // OPCODE_OPERATOR for operands whose types are not both known: the place
@@ -1080,6 +1146,15 @@ bool ScriptEmitter::typed_container_check(const String &p_value, const GDScriptD
 bool ScriptEmitter::emit_assign_with_conversion(const IROp &p_op) {
 	const IRAddress &target = address(p_op, "target");
 	const IRAddress &source = address(p_op, "source");
+	const String member = copied_member(target, source);
+	if (!member.is_empty() && target.type.kind != GDScriptDataType::VARIANT) {
+		// ASSIGN_TYPED_NATIVE/SCRIPT: checked, then copied as OPCODE_ASSIGN does.
+		if (!emit_object_check(read(source), target.type)) {
+			return false;
+		}
+		line(store(target, member));
+		return true;
+	}
 	return store_converted(target, read(source), kind_of(source.type), cleared_next(source) && kind_of(target.type) == Kind::VARIANT);
 }
 
@@ -1418,7 +1493,9 @@ bool ScriptEmitter::emit_construct(const IROp &p_op) {
 			for (int i = 0; exact && i < args.size(); i++) {
 				const Variant::Type parameter = Variant::get_constructor_argument_type(type, c, i);
 				const Kind arg_kind = kind_of(args[i].type);
-				exact = parameter != Variant::NIL && parameter != Variant::OBJECT &&
+				// With an untyped argument beside it, the interpreter picks the
+				// constructor by the types the arguments hold.
+				exact = parameter != Variant::NIL && parameter != Variant::OBJECT && (!untyped_argument_ops.has(current_op) || declared_type_check(args[i]).is_empty()) &&
 						(is_native(arg_kind) ? builtin_type_of(arg_kind) == parameter : (is_heap_builtin(args[i]) && args[i].type.builtin_type == parameter));
 			}
 			constructor = exact ? c : -1;

@@ -48,7 +48,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from spike1_check import CLI, EXPORTS, GDNC, GODOT, CheckFailed, app_binary, build_bridge, expect_in_output, expect_no_sources, expect_output, export, remove_exports, run, import_project  # noqa: E402
+from spike1_check import CLI, EXPORTS, GDNC, GODOT, CheckFailed, app_binary, build_bridge, expect_in_output, expect_no_sources, expect_output, export, remove_exports, run, script_sources, import_project  # noqa: E402
 from spike2_check import gdnc_command  # noqa: E402
 import godot_version  # noqa: E402
 import release_notes  # noqa: E402
@@ -125,6 +125,10 @@ def check_report():
     # must not ready them: an autoload's thread hung exports (issue #7).
     if "GameState ready" in report.stdout + report.stderr:
         raise CheckFailed(f"report: the compiler ran the GameState autoload's _ready\n{report.stdout}\n{report.stderr}")
+    # main.tscn's headers name scenes by ID (`instance=ExtResource("2")`): finding its built-in
+    # scripts must not load an ID as a path.
+    if "Resource file not found" in report.stdout + report.stderr:
+        raise CheckFailed(f"report: the compiler loaded a header's resource ID as a path\n{report.stdout}\n{report.stderr}")
     strict = gdnc_command(PROJECT, "emit-all", "--strict", str(EMIT_DIR.parent / "phase3-strict"))
     if strict.returncode != 1 or "untyped variable 'maybe'" not in strict.stderr + strict.stdout or "[strict]" not in strict.stderr + strict.stdout:
         raise CheckFailed(f"report: strict mode did not refuse untyped code (exit code {strict.returncode})\n{strict.stdout}\n{strict.stderr}")
@@ -351,10 +355,55 @@ func _ready() -> void:
 	for entry: Dictionary in ProjectSettings.get_global_class_list():
 		names.append(entry["class"])
 	print(names)
+	# The files left for the scripts, as a game that lists them finds them, and
+	# what the engine's loaders answer about each.
+	print(DirAccess.get_files_at("res://"))
+	print(ResourceLoader.list_directory("res://"))
+	for script: String in ["res://main.gd", "res://uses_shipped.gd", "res://upper.GD"]:
+		print(script, " ", ResourceLoader.exists(script), " ", ResourceLoader.get_dependencies(script))
+	# GDScript's loader answers exists() for GDNC's, except for a type only GDNC's takes.
+	print(ResourceLoader.exists("res://uses_shipped.gd", "GDNCScript") == ProjectSettings.get_setting("gdnc/compiled"))
+	# A type that is no script's: of a script nothing has loaded, then of one that this script's `Shipped` has.
+	for script: String in ["res://uses_shipped.gd", "res://shipped.gd"]:
+		print(ResourceLoader.exists(script, "Resource"), " ", ResourceLoader.load(script, "Resource") != null)
+	# The `.gdc` file loaded by its own name: listed so, then as the remap names it.
+	var remap := ConfigFile.new()
+	print(remap.load("res://uses_shipped.gd.remap"))
+	for file: String in ["res://uses_shipped.gdc", remap.get_value("remap", "path", "")]:
+		var named: Script = load(file)
+		print(named.resource_path, " ", named.can_instantiate(), " ", named.new().value() if named.can_instantiate() else null)
+	print(load("res://uses_shipped.gd").resource_path, " ", load("res://uses_shipped.gd") == load("res://uses_shipped.gdc"))
+	# One script object of that name, whatever the cache mode, and loading it leaves the `.gd` one's static variables alone.
+	load("res://uses_shipped.gd").count = 5
+	var id := load("res://uses_shipped.gdc").get_instance_id()
+	for mode: ResourceLoader.CacheMode in [ResourceLoader.CACHE_MODE_REPLACE, ResourceLoader.CACHE_MODE_REPLACE_DEEP, ResourceLoader.CACHE_MODE_IGNORE, ResourceLoader.CACHE_MODE_IGNORE_DEEP, ResourceLoader.CACHE_MODE_REUSE]:
+		print(mode, " ", ResourceLoader.load("res://uses_shipped.gdc", "", mode).get_instance_id() == id, " ", load("res://uses_shipped.gd").count)
+	# A script whose static initialisation loads its own `.gdc`, then the same one again.
+	print(load("res://loads_itself.gd").new().value())
+	print(load("res://loads_itself.gdc").can_instantiate())
+	print(load("res://uses_shipped.gd").new().value(), " ", load("res://upper.GD").new().value())
 	print(Shipped.new().value(), " ", get_node_or_null("/root/Toolbox"))
 	get_tree().quit()
 """,
     "shipped.gd": "class_name Shipped\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
+    "uses_shipped.gd": 'extends RefCounted\n\nconst SHIPPED = preload("res://shipped.gd")\n\nstatic var count := 0\n\n\nfunc value() -> int:\n\treturn SHIPPED.new().value() + 1\n',
+    # Once: interpreted, the `.gdc` is a script of its own, with its own static initialisation.
+    "loads_itself.gd": """extends RefCounted
+
+
+static func _static_init() -> void:
+	if Engine.has_meta("loads_itself"):
+		return
+	Engine.set_meta("loads_itself", true)
+	var named: Script = load("res://loads_itself.gdc")
+	print(named.resource_path, " ", named.can_instantiate(), " ", named.new().value() if named.can_instantiate() else null)
+
+
+func value() -> int:
+	return 3
+""",
+    # Godot's export leaves this one as it is, where it turns each `.gd` into a `.gdc`.
+    "upper.GD": "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 9\n",
     "tools/helper.gd": "class_name Helper\nextends RefCounted\n\n\nfunc value() -> int:\n\treturn 1\n",
     "tools/toolbox.gd": "extends Node\n",
     "tools/broken.gd": "extends Node\n\nfunc broken(:\n",
@@ -382,7 +431,8 @@ func _initialize() -> void:
 
 
 def check_excluded_scripts():
-    """Scripts an export preset leaves out, or in a folder the editor skips (another project's), are neither
+    """A compiled export lists the same files for this project's scripts as the interpreted export (binary tokens) of the same preset, and the engine's loaders answer the same about them.
+    Scripts an export preset leaves out, or in a folder the editor skips (another project's), are neither
     compiled nor in the game: a broken one does not fail the export, loading one fails as in the interpreted export of the same preset, with the same output and errors,
     and a shipped script that needs one fails the export with the interpreter's error for it."""
     project = EXPORTS / "Excluding"
@@ -423,6 +473,11 @@ def check_excluded_scripts():
             if marker not in output:
                 raise CheckFailed(f"{preset}: expected {marker} in the exported game\n{result.stdout}")
             output.remove(marker)
+            pck = next(app.glob("Contents/Resources/*.pck"))
+            if preset == "Compiled":
+                expect_no_sources(pck)
+            elif sorted(script_sources(pck)) != ["loads_itself.gdc", "main.gdc", "shipped.gdc", "upper.GD", "uses_shipped.gdc"]:
+                raise CheckFailed(f"excluded-scripts: the sources of the interpreted export were not all found\n{script_sources(pck)}")
             runs[preset] = (output, [message for message in messages if not message.startswith("ERROR: Error loading resource:")])
         if runs["Compiled"] != runs["Interpreted"]:
             raise CheckFailed(f"excluded-scripts: the compiled export differs from the interpreted one\ninterpreted: {runs['Interpreted']}\ncompiled: {runs['Compiled']}")

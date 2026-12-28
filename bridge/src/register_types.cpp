@@ -50,6 +50,33 @@ static Ref<GDNCLoader> loader;
 // level, before anything else runs.
 static bool precision_matches = false;
 
+// Safe mode where neither the environment nor the project chooses it.
+static constexpr bool SAFE_MODE_DEFAULT = true;
+
+// Sets gdnc::safe_mode, and returns what chose it: GDNC_SAFE_MODE in the
+// environment (1 or 0; anything else is ignored), so that one export can be
+// run both ways, else the project setting gdnc/safe_mode (a bool; anything
+// else is ignored with a warning, as the String "false" would convert to
+// true), else the default.
+static const char *choose_safe_mode() {
+	const String asked = OS::get_singleton()->get_environment("GDNC_SAFE_MODE");
+	if (asked == "1" || asked == "0") {
+		gdnc::safe_mode = asked == "1";
+		return "environment";
+	}
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings->has_setting("gdnc/safe_mode")) {
+		const Variant chosen = settings->get_setting_with_override("gdnc/safe_mode");
+		if (chosen.get_type() == Variant::BOOL) {
+			gdnc::safe_mode = chosen;
+			return "project setting";
+		}
+		WARN_PRINT(vformat("GDNC: the project setting gdnc/safe_mode is ignored: it must be true or false, not a %s.", Variant::get_type_name(chosen.get_type())));
+	}
+	gdnc::safe_mode = SAFE_MODE_DEFAULT;
+	return "default";
+}
+
 void initialize_gdnc_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		precision_matches = OS::get_singleton()->has_feature("single");
@@ -105,6 +132,8 @@ void initialize_gdnc_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	// Before the check, which finds nothing more than it needs in safe mode.
+	const char *const safe_mode_source = choose_safe_mode();
 	// Generated code reads simple Variants in place (gdnc_runtime.h).
 	if (!gdnc::check_variant_layout()) {
 		ERR_PRINT("GDNC: this engine's Variant layout is not the one GDNC was built for; compiled scripts are disabled.");
@@ -113,18 +142,23 @@ void initialize_gdnc_module(ModuleInitializationLevel p_level) {
 	}
 
 	UtilityFunctions::print_verbose("GDNC: bridge active");
-	UtilityFunctions::print_verbose(gdnc::refcount_offset >= 0 ? vformat("GDNC: native reference counting (RefCounted::refcount at %d)", gdnc::refcount_offset) : String("GDNC: native reference counting off (refcount not found)"));
-	UtilityFunctions::print_verbose(gdnc::object_id_offset >= 0 ? vformat("GDNC: native object IDs (Object::_instance_id at %d)", gdnc::object_id_offset) : String("GDNC: native object IDs off (ID not found)"));
-	UtilityFunctions::print_verbose(gdnc::container_refcount_native ? "GDNC: native reference counting of Arrays and Dictionaries" : "GDNC: native reference counting of Arrays and Dictionaries off (layout not as expected)");
-	UtilityFunctions::print_verbose(gdnc::name_refcount_native ? "GDNC: native reference counting of StringNames and NodePaths" : "GDNC: native reference counting of StringNames and NodePaths off (layout not as expected)");
-	UtilityFunctions::print_verbose(gdnc::packed_refcount_offset >= 0 ? vformat("GDNC: native reference counting of packed arrays (count at %d)", gdnc::packed_refcount_offset) : String("GDNC: native reference counting of packed arrays off (count not found)"));
-	UtilityFunctions::print_verbose(gdnc::string_refcount_offset != 0 ? vformat("GDNC: native reference counting of Strings (count at %d)", gdnc::string_refcount_offset) : String("GDNC: native reference counting of Strings off (count not found)"));
-	UtilityFunctions::print_verbose(gdnc::array_data_offset >= 0 ? "GDNC: Arrays read natively" : "GDNC: Arrays read through the engine (layout not as expected)");
-	UtilityFunctions::print_verbose(gdnc::internal_inline_native ? "GDNC: native values inside Variants (String, Array, Dictionary...)" : "GDNC: native values inside Variants off (layout not as expected)");
-	UtilityFunctions::print_verbose(gdnc::internal_heap_native ? "GDNC: native transforms inside Variants (Transform2D, AABB, Basis, Transform3D, Projection)" : "GDNC: native transforms inside Variants off (layout not as expected)");
-	UtilityFunctions::print_verbose(gdnc::packed_array_offset >= 0 && gdnc::packed_data_offset >= 0 ? vformat("GDNC: packed arrays read natively (Vector at %d, elements at %d)", gdnc::packed_array_offset, gdnc::packed_data_offset) : String("GDNC: packed arrays read through the engine (layout not as expected)"));
-	UtilityFunctions::print_verbose(gdnc::string_size_native ? "GDNC: native String lengths and comparisons" : "GDNC: String lengths and comparisons through the engine (layout not as expected)");
-	UtilityFunctions::print_verbose(gdnc::name_string_offset >= 0 ? vformat("GDNC: StringName text read natively (at %d)", gdnc::name_string_offset) : String("GDNC: StringName text read through the engine (layout not as expected)"));
+	UtilityFunctions::print_verbose("GDNC: safe mode: ", gdnc::safe_mode ? "on" : "off", ", from ", safe_mode_source);
+	// The line of a native path that is off, and why.
+	const auto off = [](const char *p_line, const char *p_reason) {
+		return String(p_line) + " (" + (gdnc::safe_mode ? "safe mode" : p_reason) + ")";
+	};
+	UtilityFunctions::print_verbose(gdnc::refcount_offset >= 0 ? vformat("GDNC: native reference counting (RefCounted::refcount at %d)", gdnc::refcount_offset) : off("GDNC: native reference counting off", "refcount not found"));
+	UtilityFunctions::print_verbose(gdnc::object_id_offset >= 0 ? vformat("GDNC: native object IDs (Object::_instance_id at %d)", gdnc::object_id_offset) : off("GDNC: native object IDs off", "ID not found"));
+	UtilityFunctions::print_verbose(gdnc::container_refcount_native ? "GDNC: native reference counting of Arrays and Dictionaries" : off("GDNC: native reference counting of Arrays and Dictionaries off", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::name_refcount_native ? "GDNC: native reference counting of StringNames and NodePaths" : off("GDNC: native reference counting of StringNames and NodePaths off", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::packed_refcount_offset >= 0 ? vformat("GDNC: native reference counting of packed arrays (count at %d)", gdnc::packed_refcount_offset) : off("GDNC: native reference counting of packed arrays off", "count not found"));
+	UtilityFunctions::print_verbose(gdnc::string_refcount_offset != 0 ? vformat("GDNC: native reference counting of Strings (count at %d)", gdnc::string_refcount_offset) : off("GDNC: native reference counting of Strings off", "count not found"));
+	UtilityFunctions::print_verbose(gdnc::array_data_offset >= 0 ? "GDNC: Arrays read natively" : off("GDNC: Arrays read through the engine", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::internal_inline_native ? "GDNC: native values inside Variants (String, Array, Dictionary...)" : off("GDNC: native values inside Variants off", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::internal_heap_native ? "GDNC: native transforms inside Variants (Transform2D, AABB, Basis, Transform3D, Projection)" : off("GDNC: native transforms inside Variants off", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::packed_array_offset >= 0 && gdnc::packed_data_offset >= 0 ? vformat("GDNC: packed arrays read natively (Vector at %d, elements at %d)", gdnc::packed_array_offset, gdnc::packed_data_offset) : off("GDNC: packed arrays read through the engine", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::string_size_native ? "GDNC: native String lengths and comparisons" : off("GDNC: String lengths and comparisons through the engine", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::name_string_offset >= 0 ? vformat("GDNC: StringName text read natively (at %d)", gdnc::name_string_offset) : off("GDNC: StringName text read through the engine", "layout not as expected"));
 	// String methods by their hashes (godot-cpp's own, from the API it was
 	// generated with): an engine that changed a signature answers none, and
 	// loops over a String take the engine's iter_get(), char() godot-cpp's
@@ -138,11 +172,11 @@ void initialize_gdnc_module(ModuleInitializationLevel p_level) {
 		}
 	}
 	UtilityFunctions::print_verbose(missing_string_methods.is_empty() ? String("GDNC: String methods by pointer (substr(), chr())") : "GDNC: String methods through the engine (not found by their hashes: " + missing_string_methods + ")");
-	UtilityFunctions::print_verbose(gdnc::empty_string_is_zero && gdnc::empty_packed_is_zero ? "GDNC: native empty Strings and packed arrays" : "GDNC: native empty Strings and packed arrays off (not zero bytes)");
-	UtilityFunctions::print_verbose(gdnc::empty_result_native ? "GDNC: native results of Array, Dictionary and NodePath type" : "GDNC: native results of Array, Dictionary and NodePath type off (not written over null ones)");
-	UtilityFunctions::print_verbose(gdnc::array_read_only_offset >= 0 ? vformat("GDNC: native Array writes (read-only at %d, typed at %d)", gdnc::array_read_only_offset, gdnc::array_typed_offset) : String("GDNC: native Array writes off (layout not as expected)"));
-	UtilityFunctions::print_verbose(gdnc::dictionary_layout.native ? vformat("GDNC: native Dictionary reads (map at %d, typed key at %d, name hash at %d)", gdnc::dictionary_layout.map, gdnc::dictionary_layout.typed_key, gdnc::dictionary_layout.name_hash) : String("GDNC: native Dictionary reads off (layout not as expected)"));
-	UtilityFunctions::print_verbose(gdnc::dictionary_layout.typed_value >= 0 ? vformat("GDNC: native Dictionary overwrites (read-only at %d, typed value at %d)", gdnc::dictionary_layout.read_only, gdnc::dictionary_layout.typed_value) : String("GDNC: native Dictionary overwrites off (layout not as expected)"));
+	UtilityFunctions::print_verbose(gdnc::empty_string_is_zero && gdnc::empty_packed_is_zero ? "GDNC: native empty Strings and packed arrays" : off("GDNC: native empty Strings and packed arrays off", "not zero bytes"));
+	UtilityFunctions::print_verbose(gdnc::empty_result_native ? "GDNC: native results of Array, Dictionary and NodePath type" : off("GDNC: native results of Array, Dictionary and NodePath type off", "not written over null ones"));
+	UtilityFunctions::print_verbose(gdnc::array_read_only_offset >= 0 ? vformat("GDNC: native Array writes (read-only at %d, typed at %d)", gdnc::array_read_only_offset, gdnc::array_typed_offset) : off("GDNC: native Array writes off", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::dictionary_layout.native ? vformat("GDNC: native Dictionary reads (map at %d, typed key at %d, name hash at %d)", gdnc::dictionary_layout.map, gdnc::dictionary_layout.typed_key, gdnc::dictionary_layout.name_hash) : off("GDNC: native Dictionary reads off", "layout not as expected"));
+	UtilityFunctions::print_verbose(gdnc::dictionary_layout.typed_value >= 0 ? vformat("GDNC: native Dictionary overwrites (read-only at %d, typed value at %d)", gdnc::dictionary_layout.read_only, gdnc::dictionary_layout.typed_value) : off("GDNC: native Dictionary overwrites off", "layout not as expected"));
 	// The export prints the same fingerprint (gdnc_export_build.cpp), so
 	// a check can tell which build this is without the key being revealed.
 	UtilityFunctions::print_verbose("GDNC: build key ", gdnc::key_fingerprint(gdnc::build_key()));

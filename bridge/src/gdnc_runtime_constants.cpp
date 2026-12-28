@@ -124,7 +124,8 @@ const Variant *intern_native_class(const char *p_class) {
 	}
 	Ref<Script> script = ClassDBSingleton::get_singleton()->instantiate("GDScript");
 	ERR_FAIL_COND_V_MSG(script.is_null(), intern_value(Variant()), "The GDScript module is needed to use an engine class as a value.");
-	script->set_source_code(vformat("extends RefCounted\nstatic func value():\n\treturn %s\n", String::utf8(p_class)));
+	// Typed: the project may make a warning for an untyped declaration an error.
+	script->set_source_code(vformat("extends RefCounted\nstatic func value() -> Variant:\n\treturn %s\n", String::utf8(p_class)));
 	ERR_FAIL_COND_V_MSG(script->reload() != OK, intern_value(Variant()), vformat("Engine class '%s' is not available as a value.", String::utf8(p_class)));
 	const Variant value = Variant(script).call("value");
 	const Object *object = value.get_validated_object();

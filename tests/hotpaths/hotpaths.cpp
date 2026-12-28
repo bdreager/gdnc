@@ -37,6 +37,7 @@ HOT int64_t hot_int_modulo(int64_t p_a, int64_t p_b) { return gdnc::int_mod(p_a,
 
 // Untyped values: stores, conversions and tests.
 HOT void hot_assign_variant(Variant &r_target, const Variant &p_value) { gdnc::assign(r_target, p_value); }
+HOT void hot_assign_member(Variant &r_target, const Variant &p_member) { gdnc::assign(r_target, gdnc::source_variable(p_member)); }
 HOT void hot_assign_int(Variant &r_target, int64_t p_value) { gdnc::assign(r_target, p_value); }
 HOT void hot_assign_float(Variant &r_target, double p_value) { gdnc::assign(r_target, p_value); }
 HOT void hot_clear(Variant &r_target) { gdnc::clear(r_target); }
@@ -49,6 +50,12 @@ HOT bool hot_is_null(const Variant &p_value) { return gdnc::is_null(p_value); }
 HOT bool hot_is_int(const Variant &p_value) { return gdnc::can_convert_strict(p_value, Variant::INT); }
 HOT GDExtensionObjectPtr hot_validated_object(const Variant &p_value) { return gdnc::validated_object(p_value); }
 HOT void hot_assign_name_text(Variant &r_target, const Variant &p_name) { gdnc::assign_name_text(r_target, p_name); }
+
+// A String result's place and a value built in a Variant, each written at the
+// Variant's data only where internal_inline_native says it is there: no
+// test's output shows that check missing, this code does.
+HOT String *hot_string_in(Variant &r_target) { return gdnc::string_in(r_target); }
+HOT void hot_construct_in(Variant &r_target, GDExtensionPtrConstructor p_constructor, const GDExtensionConstTypePtr *p_args) { gdnc::construct_in(r_target, Variant::ARRAY, p_constructor, p_args); }
 
 // Containers: Array and packed array elements, sizes, Dictionary reads.
 HOT bool hot_array_get(const Variant &p_array, int64_t p_index, Variant &r_ret) { return gdnc::get_indexed(p_array, p_index, r_ret); }

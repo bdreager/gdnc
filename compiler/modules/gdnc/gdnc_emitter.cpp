@@ -832,6 +832,10 @@ bool ScriptEmitter::emit_assign(const IROp &p_op) {
 		line(vformat("gdnc::release(%s);", write(source)));
 		return true;
 	}
+	if (const String member = copied_member(target, source); !member.is_empty()) {
+		line(store(target, member));
+		return true;
+	}
 	const String value = read(source);
 	const String moved = move ? vformat("std::move(%s)", value) : value;
 	if (is_typed_container(target.type)) {
@@ -1795,6 +1799,7 @@ bool ScriptEmitter::emit_function(int p_index) {
 	numeric_reads.clear();
 	keyed_index_ops.clear();
 	untyped_format_ops.clear();
+	untyped_argument_ops.clear();
 	typed_native_locals.clear();
 	find_object_locals();
 	if (coroutine) {

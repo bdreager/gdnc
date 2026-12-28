@@ -1055,9 +1055,20 @@ bool ScriptEmitter::emit_script_named(const IROp &p_op, int p_script, bool p_set
 	const Kind kind = kind_of(variable->type);
 	// A setter always runs through set_static_<n>(), which calls it.
 	const bool exact = variable->setter == StringName() && (variable->type.kind == GDScriptDataType::VARIANT || (kind != Kind::VARIANT && kind == kind_of(source.type)) || (variable->type.kind == GDScriptDataType::BUILTIN && !is_typed_container(variable->type) && source.type.kind == GDScriptDataType::BUILTIN && source.type.builtin_type == variable->type.builtin_type));
+	// A value typed as the variable may hold another type.
+	const String held = exact && variable->type.kind == GDScriptDataType::BUILTIN ? declared_type_check(source) : String();
 	if (exact) {
+		if (!held.is_empty()) {
+			line(vformat("if (%s) {", held));
+			depth++;
+		}
 		line(store_static(owner, variable->index, read(source), kind_of(source.type)));
-		return true;
+		if (held.is_empty()) {
+			return true;
+		}
+		depth--;
+		line("} else {");
+		depth++;
 	}
 	line(vformat("if (!gdnc_script_%d::set_static_%d(gdnc::as_variant(%s))) {", project.ids[owner], variable->index, read(source)));
 	depth++;
@@ -1066,6 +1077,10 @@ bool ScriptEmitter::emit_script_named(const IROp &p_op, int p_script, bool p_set
 	line(fail_runtime_or(vformat("vformat(\"Invalid assignment of property or key '%%s' with value of type '%%s' on a base object of type 'GDScript'.\", %s, gdnc::debug_type_name(gdnc::as_variant(%s)))", string_expr(message_name(name)), read(source)), ""));
 	depth--;
 	line("}");
+	if (!held.is_empty()) {
+		depth--;
+		line("}");
+	}
 	return true;
 }
 
@@ -1188,6 +1203,19 @@ String ScriptEmitter::write(const IRAddress &p_address) {
 			fail(op_line, "assignment target");
 			return String();
 	}
+}
+
+// The member `p_source` as the source of a plain copy into `p_target`, in the
+// interpreter's order (gdnc::source_variable()): code the target's old value
+// runs when it is released can change a member, and nothing else a copy
+// reads. Empty where the order makes no difference (a target typed with a
+// builtin type always holds that type) or `p_source` is not a member. The
+// release cannot drop the last reference to `self`: its function holds one.
+String ScriptEmitter::copied_member(const IRAddress &p_target, const IRAddress &p_source) {
+	if (p_source.mode != Address::MEMBER || !is_variant_variable(p_target) || p_target.type.kind == GDScriptDataType::BUILTIN) {
+		return String();
+	}
+	return vformat("gdnc::source_variable(%s)", read(p_source));
 }
 
 // Whether `p_address` is a variable stored as a Variant.

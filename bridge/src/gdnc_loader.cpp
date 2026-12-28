@@ -89,11 +89,19 @@ void remove_builtin_overlay() {
 
 } // namespace gdnc
 
-// The path a script is known by in the project. When a `.gd` source is
-// exported, Godot remaps it to a tokenised `.gdc` file and passes the remapped
-// path as `p_path`; `p_original_path` is still the `.gd` path.
+// The path a script is known by in the project. An export remaps each `.gd`
+// script to a `.gdc` file (an empty one where GDNC compiled it), and Godot
+// passes the remapped path as `p_path`; `p_original_path` is still the `.gd`
+// path.
 static String script_path(const String &p_path, const String &p_original_path) {
 	return p_original_path.is_empty() ? p_path : p_original_path;
+}
+
+// The compiled class of the script `p_path` names, by its own path or that of
+// the `.gdc` file an export remaps it to; null for none.
+static const gdnc::CompiledClass *compiled_class(const String &p_path) {
+	const gdnc::CompiledClass *compiled = gdnc::find_class(p_path);
+	return compiled == nullptr && p_path.get_extension().to_lower() == "gdc" ? gdnc::find_class(p_path.get_basename() + String(".gd")) : compiled;
 }
 
 PackedStringArray GDNCLoader::_get_recognized_extensions() const {
@@ -108,7 +116,21 @@ PackedStringArray GDNCLoader::_get_recognized_extensions() const {
 // is a path with neither a compiled script nor a file, such as a script the
 // export preset leaves out: GDScript's loader fails on it as it fails in an
 // interpreted game, with the same errors.
+//
+// `p_type` is the type hint of exists() and load(), empty for none. As
+// GDScript's loader, this one takes a script's types only, so a script asked
+// for as a Texture2D is not found. GDNCScript is one of them: an interpreted
+// script that preloads a compiled one (a mod) passes the type
+// _get_resource_type() gives. A script already loaded is found whatever the
+// type: the interpreter puts a script's dependencies in the engine's cache,
+// which does not look at it, where load_dependencies() only marks them.
 bool GDNCLoader::_recognize_path(const String &p_path, const StringName &p_type) const {
+	if (!p_type.is_empty() && p_type != StringName("GDScript") && !_handles_type(p_type)) {
+		const gdnc::CompiledClass *compiled = compiled_class(p_path);
+		if (compiled == nullptr || !gdnc::already_loaded(compiled)) {
+			return false;
+		}
+	}
 	// In any case, as GDScript's loader (ResourceFormatLoaderGDScript) reads it.
 	const String extension = p_path.get_extension().to_lower();
 	return (extension == "gd" || extension == "gdc") && p_path.begins_with("res://") && (gdnc::find_class(p_path) != nullptr || FileAccess::file_exists(p_path));
@@ -122,13 +144,36 @@ String GDNCLoader::_get_resource_type(const String &p_path) const {
 	return _recognize_path(p_path, StringName()) ? "GDNCScript" : "";
 }
 
+// The engine asks with the remapped path only (ResourceLoader::exists()): for
+// an exported script its `.gdc`, which has no class of its own but is a file.
 bool GDNCLoader::_exists(const String &p_path) const {
-	return gdnc::find_class(p_path) != nullptr;
+	return _recognize_path(p_path, StringName());
 }
 
 Variant GDNCLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
 	const String path = script_path(p_path, p_original_path);
 	const gdnc::CompiledClass *compiled = gdnc::find_class(path);
+	if (compiled == nullptr && path.get_extension().to_lower() == "gdc") {
+		// An exported script's `.gdc` asked for by that name, as a game does
+		// that lists its files or reads a `.gd.remap`. As interpreted, a
+		// script of its own beside the `.gd` one: the engine names a resource
+		// by the path it was asked for, so one for both would change names.
+		// The same one at every load, whatever the cache mode. One that ignores
+		// the cache does not reload it, as it would interpreted: that would set
+		// the `.gd` one's static variables afresh, which are the same here.
+		const String source = path.get_basename() + String(".gd");
+		if (const gdnc::CompiledClass *source_class = gdnc::find_class(source)) {
+			// The `.gd` one as it is where this thread is loading it, as when
+			// its static initialisation asks for the `.gdc`. Only there: another
+			// thread waits in the engine's load until it is initialised.
+			const Variant *interned = gdnc::loading_here(source_class) ? source_class->info->interned_script.load(std::memory_order_acquire) : nullptr;
+			const Ref<GDNCScript> loaded = interned != nullptr ? *interned : Variant(ResourceLoader::get_singleton()->load(source));
+			// Without a class if it failed to load.
+			Ref<GDNCScript> script = gdnc::gdc_script(source_class, loaded.is_valid() && loaded->get_compiled_class() != nullptr);
+			script->take_over_path(path); // As GDScriptCache::get_full_script().
+			return script;
+		}
+	}
 
 	// ResourceFormatLoaderGDScript::load(): the script compiles on its first
 	// load (gdnc::first_load()) and on one that ignores the cache, which

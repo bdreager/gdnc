@@ -9,7 +9,7 @@ build/godot-benchmarks without its C# and C++ parts, exported for macOS in
 release twice (compiled and interpreted), and each app runs the chosen
 benchmarks, alternately, ROUNDS times. A benchmark passes when both builds
 print the same lines (the benchmarks print their checksums) and compiled
-is not slower (beyond 3%, the run-to-run noise of engine-bound ones); the table shows the median times.
+(with safe mode, docs/exporting.md, off) is not slower (beyond 3%, the run-to-run noise of engine-bound ones); the table shows the median times.
 
 Usage:
     python3 tools/godot_benchmarks.py [--include "gdscript/*;core/*;math/*"] [--rounds 3]
@@ -111,6 +111,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--reuse", action="store_true", help="run the apps of the last export again")
     args = parser.parse_args()
+    os.environ["GDNC_SAFE_MODE"] = "0"  # In the games it runs; interpreted ones ignore it.
     if args.reuse:
         apps = {preset: EXPORTS / "godot-benchmarks" / f"{preset}.app" for preset in ("Compiled", "Interpreted")}
     else:

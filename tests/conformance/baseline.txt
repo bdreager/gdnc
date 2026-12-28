@@ -107,6 +107,8 @@ PASS res://gdnc/addon_missing.gd
 PASS res://gdnc/array_in_integers.gd
 PASS res://gdnc/array_literals.gd
 PASS res://gdnc/array_size_reads.gd
+PASS res://gdnc/assign_bound_object.gd
+PASS res://gdnc/assign_release_order.gd
 PASS res://gdnc/autoload_access.gd
 PASS res://gdnc/autoload_access_thread.gd
 PASS res://gdnc/await.gd
@@ -232,6 +234,7 @@ PASS res://gdnc/native_array_reads.gd
 PASS res://gdnc/native_array_writes.gd
 PASS res://gdnc/native_arrays.gd
 PASS res://gdnc/native_class_value_threads.gd
+PASS res://gdnc/native_class_value_warnings.gd
 PASS res://gdnc/native_dictionary_reads.gd
 PASS res://gdnc/native_dictionary_string_keys.gd
 PASS res://gdnc/native_entry_arguments.gd
@@ -286,10 +289,15 @@ PASS res://gdnc/refcount_lifetimes.gd
 PASS res://gdnc/reflection_calls.gd
 PASS res://gdnc/replaced_script_state.gd
 PASS res://gdnc/rpc_config.gd
+PASS res://gdnc/safe_mode_environment.gd
+PASS res://gdnc/safe_mode_not_bool.gd
+PASS res://gdnc/safe_mode_setting.gd
+PASS res://gdnc/safe_mode_setting_off.gd
 PASS res://gdnc/scalar_conversions.gd
 PASS res://gdnc/script_argument_classes.gd
 PASS res://gdnc/script_cache_modes.gd
 PASS res://gdnc/script_constant_map.gd
+PASS res://gdnc/script_dependencies.gd
 PASS res://gdnc/script_extension_case.gd
 PASS res://gdnc/script_hooks_per_level.gd
 PASS res://gdnc/script_member_access.gd
@@ -299,6 +307,7 @@ PASS res://gdnc/script_path_unicode.gd
 PASS res://gdnc/script_property_defaults.gd
 PASS res://gdnc/script_reload.gd
 PASS res://gdnc/script_static_assign_errors.gd
+PASS res://gdnc/script_type_hint.gd
 PASS res://gdnc/script_typed_constants.gd
 PASS res://gdnc/script_typed_elements.gd
 PASS res://gdnc/script_typed_gdscript.gd
@@ -340,6 +349,12 @@ PASS res://gdnc/typed_array_scripts.gd
 PASS res://gdnc/typed_array_value_reads.gd
 PASS res://gdnc/typed_assign_moves.gd
 PASS res://gdnc/typed_builtin_calls.gd
+PASS res://gdnc/typed_constant_builtin_calls.gd
+PASS res://gdnc/typed_constant_engine_calls.gd
+PASS res://gdnc/typed_constant_index.gd
+PASS res://gdnc/typed_constant_operators.gd
+PASS res://gdnc/typed_constant_static.gd
+PASS res://gdnc/typed_constant_values.gd
 PASS res://gdnc/typed_constructors.gd
 PASS res://gdnc/typed_container_checks.gd
 PASS res://gdnc/typed_container_returns.gd

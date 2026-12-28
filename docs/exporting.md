@@ -42,10 +42,18 @@ default; the others are below. With it on, the export:
    exported game;
 4. leaves every `.gd` file out. The scripts' `class_name` entries and UIDs
    stay, so `ProjectSettings.get_global_class_list()` and `uid://`
-   references work as in an interpreted export. In their place it leaves a
-   `.gd.remap` file for each script, as GDScript's own export does, so a
-   game that lists its scripts with `DirAccess` (test runners, mod
-   loaders) finds the same names;
+   references work as in an interpreted export. In their place it leaves
+   an empty `x.gdc` for each `x.gd` and an `x.gd.remap` naming it, whatever
+   the preset's script export mode, so a game that lists its scripts with
+   `DirAccess` (test runners, mod loaders) finds the names it finds in an
+   interpreted export with binary tokens, Godot's default, and either name
+   loads the script (of one class: `x.gdc` shares its static variables with
+   `x.gd`, where interpreted each has its own, so loading `x.gdc` with
+   `CACHE_MODE_IGNORE` does not reset them). Two kinds differ: a script whose extension is in
+   another case (`x.GD`) is left empty under its own name, without a remap,
+   as Godot leaves it whole; and Godot leaves a `.gd` file of no bytes as
+   it is, where this export makes an `x.gdc` of it too.
+   `python3 tools/pck_ls.py --sizes game.pck` shows that the files are empty;
 5. compiles built-in scripts (scripts saved inside a scene or resource
    rather than as a `.gd` file) with the rest, and replaces each with its
    compiled class, without its source, while Godot's export customizes the
@@ -122,6 +130,58 @@ $Label.text = "GDNC " + version if compiled else "GDScript"
 
 This reports the export option. **Run Compiled** runs from source and
 does not set either value.
+
+## Safe mode
+
+Compiled code takes shortcuts: where it knows how this engine lays out an
+Array, a String or an object, it reads and writes that memory itself
+instead of asking the engine. Safe mode turns those shortcuts off, and the
+engine is asked instead. The game computes the same results and stays
+compiled, only slower. **It is on by default.** Turn it off to ship a game
+with the shortcuts, or to compare the two: a crash or a wrong value that
+only shows with it off comes from a shortcut. The
+[benchmarks](benchmarks.md) were measured with it off.
+
+Two switches choose it, read once when the game starts. The first that is
+set decides, and with neither it is on:
+
+1. The environment variable `GDNC_SAFE_MODE`: `1` for on, `0` for off.
+   Anything else is ignored. The same export can be run both ways:
+   `GDNC_SAFE_MODE=0 ./game.x86_64`.
+2. The project setting `gdnc/safe_mode`, a boolean. Add it in the Project
+   Settings, or in `project.godot`; exports made after that carry it:
+
+   ```ini
+   [gdnc]
+
+   safe_mode=false
+   ```
+
+   A value that is not a boolean, such as the text `"false"`, is ignored
+   with a warning. An override for a feature (`safe_mode.macos=false`) is
+   read only where the plain `safe_mode` is set too.
+
+With `--verbose` the game prints the mode and what chose it, such as
+`GDNC: safe mode: on, from default`, then a line for each
+shortcut, which says `(safe mode)` where that is why it is off.
+
+**Off in safe mode:** reading and writing the engine's own data for
+Arrays, Dictionaries, packed arrays, Strings and StringNames; counting
+references; reading an object's ID, its script instance, its extension and
+its bindings; and making empty values and call results without the engine.
+
+**Not covered**, as compiled code is built on it: what a Variant holds in
+its own bytes. That is its type, then a number, a vector, a color, an
+object's ID and pointer, or the pointer to its data, which is compared with
+another's but not followed (as is the one pointer a StringName is). In both
+modes the game checks this layout when it starts, and if the engine's is
+another one, compiled scripts are disabled with an error. Calls to the
+engine's functions by pointer read none of its memory and stay on.
+
+The numbers of a Transform2D, Transform3D, Basis, AABB or Projection are not
+covered either. The engine keeps them outside the Variant. In safe mode the
+engine is asked where they are, each time, but compiled code still reads and
+writes them there itself.
 
 ## A clean export
 
