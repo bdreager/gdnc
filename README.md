@@ -1,6 +1,7 @@
 > **This is a fork of [gdnc](https://github.com/anomaleigh/gdnc)** with its
 > own fixes and releases. Its base is upstream's `v1.0.0-rc6.5` (`4a0d145`),
-> as of 2026-12-22. Everything below this notice is upstream's text.
+> as of 2026-12-22. Below this notice is upstream's text, except the sentence
+> under Strengths saying the speed figures were measured with safe mode off.
 
 # GDNC: GDScript Native Compiler
 
