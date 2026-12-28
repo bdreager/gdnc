@@ -308,7 +308,6 @@ void protect_bytes(Vector<uint8_t> &p_data, const Vector<uint8_t> &p_key, uint64
 	}
 }
 
-// Emits one script. Holds the state of the function being emitted.
 // Ends a function's #line-mapped code: replaced by resolve_line_markers().
 const char *const GENERATED_LINE_MARKER = "#line __GDNC_GENERATED_LINE__";
 
@@ -920,9 +919,6 @@ bool ScriptEmitter::emit_return(const IROp &p_op) {
 	return true;
 }
 
-// A coroutine frame's field `p_name` of C++ type `p_type`, declared, and
-// the expression for it: a Variant or String over gdnc::LocalVariant or
-// LocalString (the field `<name>_storage`).
 // `p_format` for each of `p_names` (each %s is the name), in a debug build only.
 static String debug_only(const Vector<String> &p_names, const char *p_format) {
 	if (p_names.is_empty()) {
@@ -935,6 +931,9 @@ static String debug_only(const Vector<String> &p_names, const char *p_format) {
 	return out + "#endif\n";
 }
 
+// A coroutine frame's field `p_name` of C++ type `p_type`, declared, and
+// the expression for it: a Variant or String over gdnc::LocalVariant or
+// LocalString (the field `<name>_storage`).
 String ScriptEmitter::frame_field(const String &p_type, const String &p_name) {
 	if (p_type == "Variant" || p_type == "String") {
 		return vformat("\tgdnc::Local%s %s_storage;\n", p_type, p_name);
@@ -959,6 +958,19 @@ int ScriptEmitter::param_position(const IRFunction &p_function, uint32_t p_slot)
 	return -1;
 }
 
+// Whether `p_op` gives a member its type's empty value just before a
+// constant is assigned to it (`var open := false`, the last or only typed
+// member of a script): nothing can see the first value.
+bool ScriptEmitter::overwritten_next(const IROp &p_op) const {
+	const IRAddress &target = address(p_op, "target");
+	if (target.mode != Address::MEMBER || !list(p_op, "args").is_empty() || current_op + 1 >= function->ops.size()) {
+		return false;
+	}
+	const IROp &next = function->ops[current_op + 1];
+	return next.op == StringName("assign") && address(next, "target").mode == target.mode && address(next, "target").slot == target.slot &&
+			address(next, "source").mode == Address::CONSTANT;
+}
+
 bool ScriptEmitter::emit_op(const IROp &p_op) {
 	const String op = p_op.op;
 	// Code before the first statement (default arguments) runs at the `func` line.
@@ -968,6 +980,9 @@ bool ScriptEmitter::emit_op(const IROp &p_op) {
 	}
 	if (op == "start_block" || op == "end_block") {
 		return true; // Scopes come from if/else/endif; locals are function-wide.
+	}
+	if (op == "construct" && overwritten_next(p_op)) {
+		return true;
 	}
 	line(vformat("// %s", op));
 	if ((op == "call_utility" || op == "call_builtin_type") && emit_decimal_length(op == "call_utility" ? current_op : current_op - 1)) {
@@ -1455,6 +1470,15 @@ bool ScriptEmitter::emit_await(const IROp &p_op) {
 	depth--;
 	line("}");
 	out += vformat("resume_%d:\n", point);
+	// The run's new frame, at the await's line as the interpreter's is.
+	const String at_line = vformat("gdnc_frame.line = %d;", op_line);
+	if (project.track_call_stacks) {
+		line(at_line);
+	} else {
+		line("#ifdef DEBUG_ENABLED");
+		line(at_line);
+		line("#endif");
+	}
 	const IRAddress &target = address(p_op, "target");
 	line(store(target, target.mode != Address::NIL && is_variable(target) ? read_local_variant_expr("frame->await_result.get()", kind_of(target.type)) : String("frame->await_result.get()")));
 	return true;
@@ -1833,7 +1857,6 @@ bool ScriptEmitter::emit_function(int p_index) {
 		if (out.find("self_variant.get()", self_variant_at) != -1) {
 			out = out.insert(self_variant_at, "\t" + String(SELF_VARIANT) + "\n");
 		}
-		line("return;");
 		out += "}\n";
 		if (project.line_map) {
 			out += String(GENERATED_LINE_MARKER) + "\n";
@@ -1885,7 +1908,6 @@ bool ScriptEmitter::emit_function(int p_index) {
 	if (out.find("self_variant.get()", self_variant_at) != -1) {
 		out = out.insert(self_variant_at, "\t" + String(SELF_VARIANT) + "\n");
 	}
-	line("return;");
 	out += "}\n";
 	if (project.line_map) {
 		out += String(GENERATED_LINE_MARKER) + "\n"; // Back to the .cpp file; see resolve_line_markers().
@@ -2365,7 +2387,9 @@ bool ScriptEmitter::emit_ops_body() {
 			const char *kind = "GDNC_LINE";
 			if (line_leaves_function(op_index)) {
 				kind = project.track_call_stacks ? "GDNC_TRACKED_CALL_LINE" : "GDNC_CALL_LINE";
-			} else if (line_runs_engine_code(op_index)) {
+			} else if (coroutine || line_runs_engine_code(op_index)) {
+				// A coroutine's every line: its last is read after it ends,
+				// under the functions awaiting it (gdnc::CoroutineFinish).
 				kind = project.track_call_stacks ? "GDNC_TRACKED_ENGINE_LINE" : "GDNC_ENGINE_LINE";
 			}
 			line(vformat("%s(%d, %s);", kind, op.line, debug_snapshot(op.line)));
@@ -2449,6 +2473,14 @@ bool ScriptEmitter::emit_ops_body() {
 			}
 			op_keeps_self_cache = plain;
 		}
+		// Nor does releasing a container that holds no object.
+		if (op.op == StringName("clear_temporaries")) {
+			bool plain = true;
+			for (const IRAddress &temporary : list(op, "addresses")) {
+				plain = plain && !may_hold_object(temporary);
+			}
+			op_keeps_self_cache = plain;
+		}
 		if (op.op == StringName("start_block") || op.op == StringName("end_block")) {
 			op_keeps_self_cache = true; // Nothing emitted: C++ scopes are the if's.
 		}
@@ -2492,7 +2524,9 @@ bool ScriptEmitter::emit_coroutine(int p_index) {
 		out = saved;
 		return false;
 	}
-	line("return;");
+	if (!out.ends_with("return;\n")) {
+		line("return;"); // A statement for a resume label at the end.
+	}
 	const String body = out;
 
 	out = String();
@@ -2594,6 +2628,7 @@ bool ScriptEmitter::emit_coroutine(int p_index) {
 	// no jump crosses its construction.
 	depth = 1;
 	out += debug_frame(p_index);
+	out += "\tconst gdnc::CoroutineFinish gdnc_finish(frame->run);\n";
 	out += "\tswitch (frame->resume_point) {\n";
 	for (int point = 1; point <= resume_points; point++) {
 		out += vformat("\t\tcase %d:\n\t\t\tgoto resume_%d;\n", point, point);
@@ -3118,9 +3153,19 @@ Error ScriptEmitter::emit(String &r_cpp, String &r_header, String &r_error) {
 	cpp += static_defaults.is_empty() ? String("\t/* static_default */ nullptr,\n") : vformat("\t/* static_default */ []() {\n\t\t%s\n\t},\n", String("\n\t\t").join(static_defaults));
 	cpp += folded_inits.is_empty() ? String("\t/* init_folded */ nullptr,\n") : vformat("\t/* init_folded */ []() {\n\t\t%s\n\t},\n", String("\n\t\t").join(folded_inits));
 	Vector<String> static_dependencies;
-	for (int dependency : dependencies) {
-		if (!is_own_inner_class(dependency)) {
-			static_dependencies.push_back(c_string(class_key(dependency)));
+	if (const Vector<String> *loads = project.first_loads.getptr(ir.script_path)) {
+		// An inner class's are its file's, which initialises first.
+		const int *file = project.index_of_path.getptr(ir.script_path);
+		for (const String &path : file != nullptr && *file == index ? *loads : Vector<String>()) {
+			if (const int *found = project.index_of_path.getptr(path)) {
+				static_dependencies.push_back(c_string(class_key(*found)));
+			}
+		}
+	} else {
+		for (int dependency : dependencies) {
+			if (!is_own_inner_class(dependency)) {
+				static_dependencies.push_back(c_string(class_key(dependency)));
+			}
 		}
 	}
 	cpp += static_dependencies.is_empty() ? String("\t/* dependencies */ {},\n") : vformat("\t/* dependencies */ { %s },\n", String(", ").join(static_dependencies));
@@ -3150,6 +3195,11 @@ Error ScriptEmitter::emit(String &r_cpp, String &r_header, String &r_error) {
 			load_errors.push_back(c_string(message));
 		}
 		cpp += vformat("\t/* load_errors */ { %s },\n", String(", ").join(load_errors));
+	} else if (!folded_loads.is_empty()) {
+		cpp += "\t/* load_errors */ {},\n";
+	}
+	if (!folded_loads.is_empty()) {
+		cpp += vformat("\t/* load_folded */ []() {\n\t\t%s\n\t},\n", String("\n\t\t").join(folded_loads));
 	}
 	cpp += "};\n\n";
 	cpp += vformat("} // namespace gdnc_script_%d\n", project.ids[index]);

@@ -129,7 +129,7 @@ def simulator_run(device, bundle, launch, done, timeout, start=None):
     simulator's OpenGL driver fails some of the renderer's shaders at
     startup, sometimes. TimeoutExpired after ``timeout`` seconds."""
     stream = subprocess.Popen(["xcrun", "simctl", "spawn", device, "log", "stream", "--style", "ndjson", "--level", "debug",
-                               "--predicate", f'subsystem == "{bundle}"'], stdout=subprocess.PIPE, text=True)
+                               "--predicate", f'subsystem == "{bundle}"'], stdout=subprocess.PIPE, bufsize=0)  # Unbuffered: select() sees only what is not read yet.
     lines, errors, code = [], [], None
     try:
         stream.stdout.readline()  # "Filtering the log data using ...": the stream is attached.
@@ -145,7 +145,7 @@ def simulator_run(device, bundle, launch, done, timeout, start=None):
                 raise subprocess.TimeoutExpired(launch, timeout, output="\n".join(lines), stderr="\n".join(errors))
             if selector.select(timeout=0.5):
                 entry = stream.stdout.readline()
-                if entry.startswith("{"):
+                if entry.startswith(b"{"):
                     event = json.loads(entry)
                     message = event.get("eventMessage", "").rstrip("\n")
                     if event.get("category", "engine") == "engine":
@@ -227,9 +227,10 @@ class Host:
     workers = 8
     caches_interpreted = True
 
-    def __init__(self, project, config="template_debug"):
+    def __init__(self, project, config="template_debug", verify=False):
         self.project = project
         self.config = config  # template_release: both apps exported in release
+        self.verify = verify  # check the compiler's proofs at run time (bridge/SConstruct)
         self.export_flag = "--export-release" if config == "template_release" else "--export-debug"
         self.apps = {}
 
@@ -240,7 +241,7 @@ class Host:
 
     def build(self, emit_dir):
         """Build the library from ``emit_dir``; return (ok, compiler output)."""
-        build = subprocess.run(["scons", "-C", str(REPO / "bridge"), f"target={self.config}", f"compiled={emit_dir}", f"-j{os.cpu_count()}", "-k"],  # -k: one build names every test that does not compile
+        build = subprocess.run(["scons", "-C", str(REPO / "bridge"), f"target={self.config}", f"compiled={emit_dir}", f"verify={int(self.verify)}", f"-j{os.cpu_count()}", "-k"],  # -k: one build names every test that does not compile
                                capture_output=True, text=True, timeout=1800)
         if build.returncode == 0:
             for library in (REPO / "bridge" / "bin").glob("libgdnc.*.dylib"):
@@ -360,15 +361,15 @@ class Windows(Linux):
     (see the module's docstring). The results are those of the commit the
     bundle was made from: another commit's are refused."""
 
-    def __init__(self, project, target, config="template_debug"):
+    def __init__(self, project, target, config="template_debug", names_kept=False):
         Host.__init__(self, project, config)
         self.name = self.target = target
         self.arch = target.split("-", 1)[1]
         release = config == "template_release"
         self.template = TEMPLATES / f"windows_{'release' if release else 'debug'}_{self.arch}.exe"
-        # The bundle's folder: a release run beside the debug one, so one
-        # run_tests.py on Windows runs both.
-        self.folder_name = f"{self.arch}-release" if release else self.arch
+        # The bundle's folder: a release run's two (names stripped, and
+        # kept) beside the debug one, so one run_tests.py on Windows runs all.
+        self.folder_name = self.arch + ("-release" if release else "") + ("-names" if names_kept else "")
         self.results_file = WINDOWS_BUNDLE / f"results-{self.folder_name}.json"
         self.tests = []  # Set by conformance.run_all(): what the bundle runs.
         self.recorded = None
@@ -903,6 +904,7 @@ icons/icon_1024x1024="{icon}"
 
 # The web target's exports, as the Linux target's, with the checks' own page
 # shell (WEB_SHELL); no service worker, so each page loads what was exported.
+# 16 threads ready, as the browser starts none while a script waits: the tests start 8, the engine its own, and the default is 8.
 WEB_PRESET = """[preset.{index}]
 
 name="{name}"
@@ -921,6 +923,7 @@ custom_template/debug="{template}"
 custom_template/release="{template}"
 variant/extensions_support={extensions}
 variant/thread_support={threads}
+threads/emscripten_pool_size=16
 vram_texture_compression/for_desktop=true
 html/export_icon=false
 html/custom_html_shell="{shell}"
@@ -1083,13 +1086,15 @@ WINDOWS_BUNDLE = REPO / "build" / "windows"
 WEB_TEMPLATES = REPO / "build" / "web-spike" / "templates"
 
 
-def target(name, project, release=False):
-    """The target called ``name`` (one of TARGETS) for ``project``."""
+def target(name, project, release=False, verify=False, names_kept=False):
+    """The target called ``name`` (one of TARGETS) for ``project``; with
+    ``verify`` the host's library checks the compiler's proofs. ``names_kept``:
+    conformance.py's second release run, which has a Windows bundle of its own."""
     config = "template_release" if release else "template_debug"
     if name == "host":
-        return Host(project, config)
+        return Host(project, config, verify)
     if name.startswith("windows-"):
-        return Windows(project, name, config)
+        return Windows(project, name, config, names_kept)
     if name == "ios-simulator":
         return IOSSimulator(project, config)
     if name == "android-arm64":
@@ -1129,6 +1134,7 @@ def self_test():
     released = target("windows-x86_64", Path("/p"), release=True)
     assert released.config == "template_release" and released.template.name == "windows_release_x86_64.exe", released.template
     assert released.folder_name == "x86_64-release" and released.results_file.name == "results-x86_64-release.json"
+    assert target("windows-x86_64", Path("/p"), release=True, names_kept=True).folder_name == "x86_64-release-names"
     released = target("ios-simulator", Path("/p"), release=True)
     assert released.config == "template_release" and released.export_flag == "--export-release"
     web = target("web", Path("/p"), release=True)
@@ -1159,6 +1165,24 @@ def self_test():
     host.apps = {False: Path("/a/I.app/Contents/MacOS/I"), True: Path("/a/C.app/Contents/MacOS/C")}
     assert host.command("res://t.gd", False, verbose=True) == ["/a/I.app/Contents/MacOS/I", "--headless", "--verbose", "--", "res://t.gd"]
     assert host.command("res://t.gd", True)[0] == "/a/C.app/Contents/MacOS/C"
+    # Log lines that arrive together are all read, none left waiting for the next.
+    with tempfile.TemporaryDirectory() as folder:
+        xcrun = Path(folder) / "xcrun"
+        entries = "".join(json.dumps({"eventMessage": text, "messageType": "Default"}) + "\\n" for text in ("one", "two"))
+        xcrun.write_text(f"""#!/bin/sh
+case "$*" in
+*"log stream"*) echo Filtering; sleep 0.5; printf '{entries}'; exec sleep 10 ;;
+*launch*) echo "app: {os.getpid()}" ;;
+esac
+""")
+        xcrun.chmod(0o755)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = f"{folder}:{path}"
+        try:
+            lines, errors, code = simulator_run("device", "app", ["xcrun", "simctl", "launch"], lambda lines: "two" in lines, 4)
+        finally:
+            os.environ["PATH"] = path
+        assert (lines, errors, code) == (["one", "two"], [], 0), (lines, errors, code)
     print("PASS self-test")
 
 

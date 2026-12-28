@@ -2,7 +2,7 @@
 
 This is a fork of [gdnc](https://github.com/anomaleigh/gdnc), which compiles
 a Godot project's GDScript to C++ at export. It carries its own fixes on a
-fixed upstream base: `v1.0.0-rc6.5` (`4a0d145`). How gdnc works is in
+fixed upstream base: `v1.0.0-rc6.10` (`c3d983f`). How gdnc works is in
 [docs/architecture.md](docs/architecture.md), and the design and its
 decisions in [requirements.md](requirements.md).
 

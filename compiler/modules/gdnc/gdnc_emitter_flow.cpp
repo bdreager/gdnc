@@ -428,21 +428,21 @@ void ScriptEmitter::close_loop(const Loop &p_loop) {
 int ScriptEmitter::decimal_join_end() const {
 	const Vector<IROp> &ops = function->ops;
 	const int start = current_op;
-	if (coroutine || project.split_loops || !loops.is_empty() || start < 3 || start + 9 >= ops.size() ||
-			ops[start - 3].op != StringName("construct") || !list(ops[start - 3], "args").is_empty() ||
-			ops[start - 2].op != StringName("assign") || ops[start - 1].op != StringName("start_block") ||
+	if (coroutine || project.split_loops || !loops.is_empty() || start < 4 || start + 9 >= ops.size() ||
+			ops[start - 4].op != StringName("construct") || !list(ops[start - 4], "args").is_empty() ||
+			ops[start - 3].op != StringName("assign") || ops[start - 2].op != StringName("clear_temporaries") || ops[start - 1].op != StringName("start_block") ||
 			ops[start + 1].op != StringName("for_range_assignment") || ops[start + 2].op != StringName("for") ||
 			ops[start + 3].op != StringName("start_block")) {
 		return -1;
 	}
-	const IRAddress &parts = address(ops[start - 2], "target");
-	const IRAddress &made = address(ops[start - 3], "target");
+	const IRAddress &parts = address(ops[start - 3], "target");
+	const IRAddress &made = address(ops[start - 4], "target");
 	const auto same = [](const IRAddress &a, const IRAddress &b) {
 		return a.mode == b.mode && a.slot == b.slot && a.type == b.type && a.fold.is_null() && b.fold.is_null();
 	};
 	if (parts.mode != Address::LOCAL_VARIABLE || parts.type.builtin_type != Variant::PACKED_STRING_ARRAY ||
 			made.mode != Address::TEMPORARY || made.type.builtin_type != Variant::PACKED_STRING_ARRAY ||
-			!same(made, address(ops[start - 2], "source"))) {
+			!same(made, address(ops[start - 3], "source"))) {
 		return -1;
 	}
 	int i = start + 4;
@@ -1096,13 +1096,7 @@ String ScriptEmitter::typed_example(const GDScriptDataType &p_type, bool &r_scri
 		}
 		make = vformat("gdnc::typed_example(%s, %s)", element_type(key), element_type(value));
 	}
-	const String key = "typed_example:" + make;
-	if (!interned_index.has(key)) {
-		const int n = interned.size();
-		interned_index[key] = n;
-		interned.push_back(vformat("const Variant &typed_example_%d() {\n\tstatic const Variant *value = gdnc::intern_value(%s);\n\treturn *value;\n}\n", n, make));
-	}
-	return vformat("typed_example_%d", interned_index[key]);
+	return first_use("typed_example", "typed_example:" + make, String(), vformat("return gdnc::intern_value(%s);", make));
 }
 
 // The check that `p_value` is exactly the typed container `p_type`
@@ -1451,6 +1445,19 @@ bool ScriptEmitter::emit_value_index(const IRAddress &p_base, const IRAddress &p
 	return true;
 }
 
+// What a release build does with the target of a failed read that leaves it
+// as it was (GET_INDEXED_VALIDATED, GET_KEYED_VALIDATED): a typed temporary
+// the interpreter starts with its type's empty value, and ours nil
+// (gdnc::empty_if_unset()). Untyped ones, and those sharing their slots
+// (in_cleared_slot()), start null there too.
+String ScriptEmitter::failed_read_release(const IRAddress &p_target) {
+	const Variant::Type type = p_target.type.builtin_type;
+	if (p_target.type.kind != GDScriptDataType::BUILTIN || type == Variant::NIL || type == Variant::OBJECT || type >= Variant::DICTIONARY || !is_variant_variable(p_target)) {
+		return String();
+	}
+	return vformat("gdnc::empty_if_unset(%s, %s);", write(p_target), type_enum(type));
+}
+
 // The failure of `[index]` read into or written from `p_value`, with an
 // int index: GET/SET_INDEXED_VALIDATED's (the read's target as it was, in
 // release); or, where the index is an untyped local the compiler typed
@@ -1458,7 +1465,7 @@ bool ScriptEmitter::emit_value_index(const IRAddress &p_base, const IRAddress &p
 // by the Variant then (the read's target nil, in release).
 String ScriptEmitter::index_failure(const String &p_base, const String &p_index, const IRAddress &p_value, bool p_set) {
 	if (!keyed_index_ops.has(current_op)) {
-		return fail_runtime_or(vformat("gdnc::indexed_error(%s, %s, %s)", p_base, p_index, p_set ? "true" : "false"), "");
+		return fail_runtime_or(vformat("gdnc::indexed_error(%s, %s, %s)", p_base, p_index, p_set ? "true" : "false"), p_set ? String() : failed_read_release(p_value));
 	}
 	if (p_set) {
 		return fail_runtime_or(vformat("gdnc::keyed_set_error(%s, gdnc::as_variant(%s), gdnc::as_variant(%s))", p_base, p_index, read(p_value)), "");
@@ -1587,6 +1594,8 @@ bool ScriptEmitter::emit_indexed(const IROp &p_op, bool p_set) {
 		if (prior) {
 			line("#ifndef DEBUG_ENABLED");
 			line(vformat("if (loaded%d) {", *prior));
+			line(vformat("\tGDNC_PROVED(([&] { %s element; return %s(gdnc::as_variant(%s), %s, element) && std::memcmp(&element, &cached%d, sizeof(element)) == 0; })(), \"an element read again\");",
+					cpp_type(value_kind), array_native ? String("gdnc::array_get") : vformat("gdnc::packed_get<%s>", packed), read(base), read(index), *prior));
 			line("\t" + store(value, vformat("cached%d", *prior)));
 			line("} else");
 			line("#endif");
@@ -1836,16 +1845,22 @@ bool ScriptEmitter::emit_keyed_lookup(const IROp &p_op, bool p_set) {
 	}
 	depth++;
 	// Release: SET_KEYED goes on; GET_KEYED too, with the engine's
-	// failure value (nil).
-	line(fail_runtime_or(vformat("gdnc::keyed_error(%s, %s, %s)", base_variant, index_variant, p_set ? "&gdnc::as_variant(value)" : "nullptr"), ""));
+	// failure value (nil), which get_keyed() does not write. On a typed
+	// Dictionary, GET_KEYED_VALIDATED leaves its target as it was.
+	const GDScriptDataType &read_type = address(p_op, p_set ? "target" : "source").type;
+	const bool validated = !p_set && read_type.kind == GDScriptDataType::BUILTIN && Variant::get_member_validated_keyed_getter(read_type.builtin_type) != nullptr;
+	const String release = validated ? failed_read_release(address(p_op, "target")) : direct ? vformat("gdnc::clear(%s);", write(address(p_op, "target"))) : String();
+	line(fail_runtime_or(vformat("gdnc::keyed_error(%s, %s, %s)", base_variant, index_variant, p_set ? "&gdnc::as_variant(value)" : "nullptr"), release));
 	depth--;
-	line("}");
+	line(validated && !direct ? "} else" : "}");
 	if (p_set) {
 		write_back(address(p_op, "target"));
-	} else if (native) {
-		line(store(address(p_op, "target"), "value"));
 	} else if (!direct) {
-		line(store(address(p_op, "target"), read_local_variant("value", kind_of(address(p_op, "target").type))));
+		line("{");
+		depth++;
+		line(store(address(p_op, "target"), native ? String("value") : read_local_variant("value", kind_of(address(p_op, "target").type))));
+		depth--;
+		line("}");
 	}
 	depth--;
 	line("}");
@@ -2139,6 +2154,9 @@ void ScriptEmitter::check_native_ranges(const IRAddress &p_variable, const Strin
 	if (!unchanged(p_variable)) {
 		return;
 	}
+	// Added to the variable: not the variable itself (`i + i`), which the
+	// body leaves alone but each pass changes.
+	const auto offset = [&](const IRAddress &p_address) { return !same(p_address, p_variable) && unchanged(p_address); };
 	HashMap<String, String> declared; // The call -> its bool.
 	for (int i = current_op + 1; i < end; i++) {
 		const IRAddress *array = ops[i].op == StringName("get") || ops[i].op == StringName("set") ? native_array_of(ops[i]) : nullptr;
@@ -2164,9 +2182,9 @@ void ScriptEmitter::check_native_ranges(const IRAddress &p_variable, const Strin
 			if (kind_of(left.type) != Kind::INT || kind_of(right.type) != Kind::INT) {
 				continue;
 			}
-			if (same(left, p_variable) && unchanged(right) && (operation == Variant::OP_ADD || operation == Variant::OP_SUBTRACT)) {
+			if (same(left, p_variable) && offset(right) && (operation == Variant::OP_ADD || operation == Variant::OP_SUBTRACT)) {
 				first = vformat("gdnc::%s(%sfrom, %s)", operation == Variant::OP_ADD ? "wrap_add" : "wrap_sub", p_v, read(right));
-			} else if (same(right, p_variable) && unchanged(left) && operation == Variant::OP_ADD) {
+			} else if (same(right, p_variable) && offset(left) && operation == Variant::OP_ADD) {
 				first = vformat("gdnc::wrap_add(%s, %sfrom)", read(left), p_v);
 			}
 		}
@@ -2458,8 +2476,27 @@ void ScriptEmitter::infer_local_types() {
 	// Only specialise the loop read, never the storage.
 	HashMap<uint32_t, Variant::Type> known_lists;
 	HashSet<uint32_t> escaped;
+	// The block depth of each slot's initialisation, while that block is
+	// open: a loop elsewhere may find the local still null (`var x`, then
+	// `if c: x = []`), so its slot is dropped.
+	HashMap<uint32_t, int> made_at_depth;
+	int made_depth = 0;
 	for (int i = 0; i < function->ops.size(); i++) {
 		const IROp &op = function->ops[i];
+		if (op.op == StringName("start_block")) {
+			made_depth++;
+		} else if (op.op == StringName("end_block")) {
+			made_depth--;
+			Vector<uint32_t> ended;
+			for (const KeyValue<uint32_t, int> &made : made_at_depth) {
+				if (made.value > made_depth) {
+					ended.push_back(made.key);
+				}
+			}
+			for (uint32_t slot : ended) {
+				made_at_depth.erase(slot);
+			}
+		}
 		for (const IRField &field : op.fields) {
 			field.for_each_address([&](const IRAddress &a) {
 				if (a.mode != Address::LOCAL_VARIABLE || escaped.has(a.slot)) {
@@ -2472,6 +2509,7 @@ void ScriptEmitter::infer_local_types() {
 					const IRAddress &source = address(op, "source");
 					if (!a.type.has_type() && source.mode == Address::CONSTANT && source.constant.get_type() == Variant::STRING) {
 						known_lists[a.slot] = Variant::STRING;
+						made_at_depth[a.slot] = made_depth;
 						return;
 					}
 					const Variant::Type type = source.type.builtin_type;
@@ -2481,6 +2519,7 @@ void ScriptEmitter::infer_local_types() {
 						const IRAddress &made = address(maker, "target");
 						if (source.mode == Address::TEMPORARY && made.mode == source.mode && made.slot == source.slot) {
 							appends[a.slot] = Vector<int>();
+							made_at_depth[a.slot] = made_depth;
 							if (packed) {
 								known_lists[a.slot] = type;
 							}
@@ -2489,7 +2528,7 @@ void ScriptEmitter::infer_local_types() {
 					}
 				}
 				if (field.kind == IRField::ADDRESS && (appends.has(a.slot) || known_lists.has(a.slot))) {
-					if (op.op == StringName("for_list_assignment") && key == "list") {
+					if (op.op == StringName("for_list_assignment") && key == "list" && made_at_depth.has(a.slot)) {
 						return;
 					}
 					if (appends.has(a.slot) && op.op == StringName("call") && key == "base" && text(op, "function") == "append" && list(op, "args").size() == 1) {
@@ -2904,9 +2943,9 @@ void ScriptEmitter::infer_local_types() {
 // result of an op that cannot give an object of another class: new(), an
 // engine method or a cast, all of one type. A typed variable's value does
 // not: a release build goes on after a failed check with the wrong object
-// in it (ASSIGN_TYPED_NATIVE), on which an engine getter called directly
-// could crash, where the lookup by name reports an error. Nor does a script
-// function's, which an override may declare with another type.
+// in it (ASSIGN_TYPED_NATIVE), and direct access is of no use there: the
+// lookup by name reports the error. Nor does a script function's, which an
+// override may declare with another type.
 void ScriptEmitter::find_object_locals() {
 	object_locals.clear();
 	member_hints.clear();

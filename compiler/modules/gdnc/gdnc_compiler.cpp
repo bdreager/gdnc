@@ -10,6 +10,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/core_globals.h"
 #include "core/extension/gdextension.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -30,6 +31,7 @@
 #include "modules/gdscript/gdscript_cache.h"
 #include "modules/gdscript/gdscript_compiler.h"
 #include "modules/gdscript/gdscript_parser.h"
+#include "modules/gdscript/gdscript_tokenizer.h"
 
 #ifdef WINDOWS_ENABLED
 #include "drivers/windows/file_access_windows.h"
@@ -382,6 +384,7 @@ void GDNCCompiler::leave_out(const PackedStringArray &p_paths) {
 
 void GDNCCompiler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("version"), &GDNCCompiler::version);
+	ClassDB::bind_static_method("GDNCCompiler", D_METHOD("only_compile"), &GDNCCompiler::only_compile);
 	ClassDB::bind_method(D_METHOD("leave_out", "paths"), &GDNCCompiler::leave_out);
 	ClassDB::bind_static_method("GDNCCompiler", D_METHOD("find_builtin_scripts", "file"), &GDNCCompiler::find_builtin_scripts);
 	ClassDB::bind_static_method("GDNCCompiler", D_METHOD("skips_folder", "path"), &GDNCCompiler::skips_folder);
@@ -445,20 +448,6 @@ int skip_string_or_comment(const String &p_text, int p_at) {
 	return p_at;
 }
 
-// Reads past a header's reference to a resource (`ExtResource("1")`), its
-// opening parenthesis read, and leaves the value null: without a parser of
-// its own, VariantParser takes the ID for a path and loads it.
-Error skip_reference(void *, VariantParser::Stream *p_stream, Ref<Resource> &, int &r_line, String &r_error) {
-	VariantParser::Token token;
-	do {
-		const Error error = VariantParser::get_token(p_stream, token, r_line, r_error);
-		if (error != OK) {
-			return error;
-		}
-	} while (token.type != VariantParser::TK_PARENTHESIS_CLOSE && token.type != VariantParser::TK_EOF);
-	return token.type == VariantParser::TK_EOF ? ERR_FILE_CORRUPT : OK;
-}
-
 // The built-in GDScripts of the text scene or resource `p_text`, however its
 // headers are written: Godot's saver puts the type first and an ID in
 // quotes, but its loader takes any order, spacing and number IDs, as tools,
@@ -468,10 +457,6 @@ Vector<BuiltinScript> builtin_scripts_in(const String &p_text) {
 	if (!p_text.contains("\"GDScript\"")) {
 		return scripts;
 	}
-	VariantParser::ResourceParser references;
-	references.func = skip_reference;
-	references.ext_func = skip_reference;
-	references.sub_func = skip_reference;
 	const int length = p_text.length();
 	bool in_script = false; // In the section of the last of `scripts`.
 	for (int at = 0; at < length;) {
@@ -505,6 +490,11 @@ Vector<BuiltinScript> builtin_scripts_in(const String &p_text) {
 			}
 		}
 		at = MIN(at, length);
+		if (header && !p_text.substr(from + 1, at - from).strip_edges().begins_with("sub_resource")) {
+			// Not parsed: the parser would load a node's instance=ExtResource("2") from the path "2".
+			in_script = false;
+			continue;
+		}
 		if (!header) {
 			const int equals = p_text.find_char('=', from);
 			if (in_script && equals >= 0 && equals < at && p_text.substr(from, equals - from).strip_edges() == "script/source") {
@@ -518,7 +508,7 @@ Vector<BuiltinScript> builtin_scripts_in(const String &p_text) {
 		VariantParser::Tag tag;
 		String error;
 		int line = 1;
-		in_script = VariantParser::parse_tag(&stream, line, error, tag, &references) == OK && tag.name == "sub_resource" && tag.fields.has("type") && tag.fields.has("id") && String(tag.fields["type"]) == "GDScript";
+		in_script = VariantParser::parse_tag(&stream, line, error, tag) == OK && tag.name == "sub_resource" && tag.fields.has("type") && tag.fields.has("id") && String(tag.fields["type"]) == "GDScript";
 		if (in_script) {
 			BuiltinScript script;
 			script.id = tag.fields["id"];
@@ -568,6 +558,10 @@ PackedStringArray GDNCCompiler::find_builtin_scripts(const String &p_file) {
 
 String GDNCCompiler::version() const {
 	return vformat("gdnc (Godot %s)", GODOT_VERSION_NUMBER "." GODOT_VERSION_STATUS);
+}
+
+void GDNCCompiler::only_compile() {
+	GDScript::only_compiling = true;
 }
 
 String GDNCCompiler::dump_ir(const String &p_path) {
@@ -833,9 +827,6 @@ static void record_load(const String &p_path, gdnc::IRClass &r_class) {
 	messages.append_array(template_load_failures(p_path));
 }
 
-// Whether loading the resource `p_path` may load the script `p_script`:
-// through the resources it uses, and what each script among them loads as
-// it loads (`p_loads`: its dependencies and preloads).
 static bool loads_script(const String &p_path, const String &p_script, const HashMap<String, Vector<String>> &p_loads, HashSet<String> &r_seen) {
 	if (p_path == p_script) {
 		return true;
@@ -863,13 +854,23 @@ static bool loads_script(const String &p_path, const String &p_script, const Has
 	return false;
 }
 
+} // namespace
+
+bool gdnc::loads_script(const Project &p_project, const String &p_path, const String &p_script) {
+	HashSet<String> seen;
+	return ::loads_script(p_path, p_script, p_project.script_loads, seen);
+}
+
+namespace {
+
 // Leaves out of each script's preloads those whose loading may load the
 // script itself, such as the scene whose root has it: loaded as the script
 // loads, the interpreter would find it being loaded already (and take the
 // copy the outer load is filling, which the API extensions have lacks); the
 // compiled script loads it on first use instead, by when it is loaded.
-static void keep_acyclic_preloads(Vector<gdnc::IRClass> &r_classes, const PackedStringArray &p_paths) {
-	HashMap<String, Vector<String>> loads;
+static void keep_acyclic_preloads(gdnc::Project &r_project, const PackedStringArray &p_paths) {
+	Vector<gdnc::IRClass> &r_classes = r_project.classes;
+	HashMap<String, Vector<String>> &loads = r_project.script_loads;
 	for (int i = 0; i < p_paths.size(); i++) {
 		Vector<String> &script_loads = loads[p_paths[i]];
 		script_loads = r_classes[i].dependency_order;
@@ -882,9 +883,108 @@ static void keep_acyclic_preloads(Vector<gdnc::IRClass> &r_classes, const Packed
 	for (int i = 0; i < p_paths.size(); i++) {
 		Vector<String> &entries = r_classes.write[i].load_errors;
 		for (int j = entries.size() - 1; j >= 0; j--) {
-			HashSet<String> seen;
-			if (entries[j].begins_with("R") && loads_script(entries[j].substr(1), p_paths[i], loads, seen)) {
+			if (entries[j].begins_with("R") && gdnc::loads_script(r_project, entries[j].substr(1), p_paths[i])) {
 				entries.remove_at(j);
+			}
+		}
+	}
+}
+
+// The scripts of `p_paths` that the code of the script `p_path` names: by
+// class_name, by preload("...") and by extends "...".
+static HashSet<String> scripts_named(const String &p_path, const PackedStringArray &p_paths) {
+	HashSet<String> named;
+	GDScriptTokenizerText tokenizer;
+	const String source = script_source(p_path); // The tokenizer reads it in place.
+	tokenizer.set_source_code(source);
+	GDScriptTokenizer::Token::Type before = GDScriptTokenizer::Token::EMPTY;
+	GDScriptTokenizer::Token::Type last = GDScriptTokenizer::Token::EMPTY;
+	for (GDScriptTokenizer::Token token = tokenizer.scan(); token.type != GDScriptTokenizer::Token::TK_EOF; token = tokenizer.scan()) {
+		String path;
+		if (token.type == GDScriptTokenizer::Token::IDENTIFIER) {
+			if (ScriptServer::is_global_class(token.get_identifier())) {
+				path = ScriptServer::get_global_class_path(token.get_identifier());
+			}
+		} else if (token.type == GDScriptTokenizer::Token::LITERAL && token.literal.get_type() == Variant::STRING &&
+				(last == GDScriptTokenizer::Token::EXTENDS || (last == GDScriptTokenizer::Token::PARENTHESIS_OPEN && before == GDScriptTokenizer::Token::PRELOAD))) {
+			path = ResourceUID::ensure_path(token.literal);
+			if (path.is_relative_path()) {
+				path = p_path.get_base_dir().path_join(path).simplify_path();
+			}
+		}
+		if (path != p_path && p_paths.has(path)) {
+			named.insert(path);
+		}
+		before = last;
+		last = token.type;
+	}
+	return named;
+}
+
+// Loads each script of `p_paths` once, in the order the game does as far as
+// its files tell. GDScript fully loads a script's dependencies, and so
+// initialises their static variables, in the order it met them; and it meets
+// some while it compiles whichever script it loads first, looking up a
+// member of another whose type or value names a third. So the order is
+// recorded (GDScript::noted_dependencies()) from the script a load starts
+// at: the autoloads, which Godot loaded before this; the main scene's; then
+// the scripts no other names, which only a scene, a resource or load() can
+// load; then any left. What a script loaded first by some other path would
+// record is not known here. Kept in Project::first_loads now, as each later
+// compile of a script here adds to what is noted, and a game compiles it once.
+static void load_as_started(const PackedStringArray &p_paths, gdnc::Project &r_project) {
+	if (!GDScript::only_compiling) {
+		return; // Nothing would be noted.
+	}
+	// A script's errors come from its own compile, after this.
+	const bool print_errors = CoreGlobals::print_error_enabled;
+	CoreGlobals::print_error_enabled = false;
+	const auto load = [&](const String &p_path) {
+		if (!p_path.contains("::")) {
+			Error err;
+			GDScriptCache::get_full_script(p_path, err);
+		}
+	};
+	HashSet<String> seen;
+	const auto load_scene = [&](const auto &p_self, const String &p_file) -> void {
+		if (seen.has(p_file)) {
+			return;
+		}
+		seen.insert(p_file);
+		if (p_paths.has(p_file)) {
+			load(p_file);
+			return;
+		}
+		List<String> used;
+		ResourceLoader::get_dependencies(p_file, &used);
+		for (const String &entry : used) {
+			p_self(p_self, ResourceUID::ensure_path(entry.get_slice("::", entry.get_slice_count("::") - 1)));
+		}
+	};
+	const String main_scene = ResourceUID::ensure_path(GLOBAL_GET("application/run/main_scene"));
+	if (!main_scene.is_empty() && FileAccess::exists(main_scene)) {
+		load_scene(load_scene, main_scene);
+	}
+	HashSet<String> named;
+	for (const String &path : p_paths) {
+		for (const String &other : scripts_named(path, p_paths)) {
+			named.insert(other);
+		}
+	}
+	for (const String &path : p_paths) {
+		if (!named.has(path)) {
+			load(path);
+		}
+	}
+	for (const String &path : p_paths) {
+		load(path);
+	}
+	CoreGlobals::print_error_enabled = print_errors;
+	for (const String &path : p_paths) {
+		if (!path.contains("::")) {
+			Vector<String> &loads = r_project.first_loads[path];
+			for (const String &dependency : GDScript::noted_dependencies(path)) {
+				loads.push_back(ResourceUID::ensure_path(dependency));
 			}
 		}
 	}
@@ -897,6 +997,7 @@ static void keep_acyclic_preloads(Vector<gdnc::IRClass> &r_classes, const Packed
 // entry per script, so every failing one is reported, in path order.
 void compile_project(const PackedStringArray &p_paths, bool p_strict, gdnc::Project &r_project, Vector<String> &r_errors) {
 	r_errors.resize(p_paths.size());
+	load_as_started(p_paths, r_project);
 	Vector<gdnc::IRClass> inner_classes;
 	for (int i = 0; i < p_paths.size(); i++) {
 		Vector<gdnc::IRClass> classes;
@@ -911,7 +1012,7 @@ void compile_project(const PackedStringArray &p_paths, bool p_strict, gdnc::Proj
 			record_load(p_paths[i], r_project.classes.write[i]);
 		}
 	}
-	keep_acyclic_preloads(r_project.classes, p_paths);
+	keep_acyclic_preloads(r_project, p_paths);
 	for (const gdnc::IRClass &inner : inner_classes) {
 		r_project.index_of_path[inner.path] = r_project.classes.size();
 		r_project.classes.push_back(inner);
@@ -1163,7 +1264,14 @@ String GDNCCompiler::emit_cpp(const PackedStringArray &p_paths, const String &p_
 		if (out.is_null()) {
 			return vformat("gdnc: cannot write %s", file);
 		}
-		out->store_string(contents[i]);
+		const CharString text = contents[i].utf8();
+		out->store_buffer((const uint8_t *)text.get_data(), text.length());
+		out.unref();
+		// Written out at the close, which reports nothing: a full disk leaves
+		// the file short, and code cut short may still compile.
+		if (FileAccess::get_file_as_bytes(file).size() != text.length()) {
+			return vformat("gdnc: cannot write %s", file);
+		}
 	}
 	return write_builtin_overlay(paths);
 }

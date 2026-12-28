@@ -5,6 +5,146 @@ Newest release first. To update, download the release's
 replace the project's `addons/gdnc` with the folder in it, and restart the
 editor.
 
+## 1.0.0-rc6.10 for Godot 4.8 (2026-12-25)
+
+### Fixed
+
+- **A resource whose own script preloads it no longer crashes the game**, or
+  stays null in that script for the rest of the run. It happened when code
+  that runs while the resource loads, such as a setter, read the constant.
+  The same goes for a script preloaded by one it uses while its static
+  variables are set up.
+- **A script that uses one that cannot load keeps the values given to its
+  static variables**, as in GDScript: they were emptied again when the
+  script itself failed.
+- **A build no longer waits for a program that is no build.** After a build
+  was cut off (a crash, a power cut), the next one could wait without end
+  when the system had given the old build's process number to another
+  program.
+- **A full disk stops the build with an error** instead of leaving generated
+  code or a library cut short.
+- **No more "Resource file not found: res://2" while compiling** a project
+  with a scene that has a built-in script and instances another scene.
+- **A method name built at run time and given to
+  `Animation.track_set_key_value()` is reported** as one a release build may
+  strip, as for `track_insert_key()`.
+
+## 1.0.0-rc6.9 for Godot 4.8 (2026-12-24)
+
+### Fixed
+
+- **Reading a missing key of an untyped Dictionary gives null in release
+  builds**, as in GDScript. After a line that made a typed Array, a typed
+  Dictionary or a packed array, `d["missing"]` could give that container
+  instead, and so could a missing key or an index out of range read in the
+  same line as a new container (`print([1], d["missing"])`). GDNC reports the
+  error either way, and debug builds always stopped there.
+- **A failed read of a typed Array or Dictionary leaves the value GDScript
+  leaves in release builds**: `names[99]` of an `Array[String]` is `""`, not
+  null.
+- **Debug builds report the same error as Godot where two apply**: using the
+  result of a method that returns nothing, called with wrong arguments
+  (`x = list.clear(1)`), is about the missing result.
+- **Static variables of scripts that preload each other in a circle are set
+  up as GDScript sets them up**: in the same order, and a typed one read
+  before its turn (an Array, a Dictionary, a packed array) is empty instead
+  of null.
+
+## 1.0.0-rc6.8 for Godot 4.8 (2026-12-23)
+
+### Fixed
+
+- **Exporting a game, or Run Compiled, no longer runs the game's code on
+  your computer.** The compiler ran every script's static variable
+  initialisers and `_static_init()`, and the autoloads' `_init()` and
+  variable initialisers: they could write files or open connections during
+  an export, and one that waits for something could make the export hang.
+  Godot's own export runs none of them, and now GDNC's does not either. Only
+  the script of a resource that your scripts `preload()` still runs, with the
+  static variables it uses: GDScript takes constants from such a resource
+  (`const SPEED = preload("res://data.tres").speed`) as its script leaves it.
+- **A constant read from a preloaded resource with a script has the value the
+  game gives it, not your computer's.** With `var demo := OS.has_feature("demo")`
+  or `OS.get_name()` in the resource's script,
+  `const DEMO = preload("res://data.tres").demo` kept the value it had while
+  exporting: wrong wherever the game differs from the editor. It is now read
+  as the game loads the script, as in GDScript.
+- **A script that lists its own properties or methods indirectly sees their
+  real names in release builds.** With `call("get_property_list")`,
+  `names.map(get)` or `call("set", key, value)`, GDNC did not notice that the
+  game finds names as it runs, and stripped them: a save system written so
+  could store or look for the wrong ones. Such a project now keeps its
+  names, as with `get_property_list()` called directly, and the export log
+  says where.
+- **An export after updating GDNC saves scenes again** where they hold a
+  built-in script. Godot kept using the copies an earlier GDNC release had
+  prepared, so a fix to them reached such a project only once the scene
+  changed. The first export after this update takes a little longer.
+- **Run Compiled no longer keeps the keyboard focus after a click**, as Godot's
+  own run buttons do not: pressing Space or Enter in a script could compile
+  and run the game again. Screen readers now read the button's name.
+- **With Compile Scripts off, the export options that then do nothing are
+  hidden** (Keep Public Names, Strip Names Aggressively, Protect Strings and
+  Keep Symbols). They keep their values.
+
+## 1.0.0-rc6.7 for Godot 4.8 (2026-12-23)
+
+### Fixed
+
+- **An object of the wrong class given to an engine method no longer
+  corrupts memory in release builds.** After `var child: Node = other` with
+  an object that is no `Node`, which GDNC reports there and Godot's release
+  builds let pass, `add_child(child)` used the object as a `Node`, and could
+  crash the game. The method now gets null, and reports it as in GDScript
+  ("Required object ... is null"). rc6.6 fixed the same for properties.
+  Debug builds always stopped at the assignment.
+- **Such an object no longer reaches a script function's typed parameter
+  or another object's typed variable in release builds.** `take(child)` with
+  `func take(node: Node)` ran the function with it, and `other.node = child`
+  stored it; the call is now refused and the variable left as it was, as
+  Godot's release builds do.
+- **A static variable that reads its own inner class's no longer crashes
+  the game as it starts.** With `static var names := Inner.list.size()`,
+  where `list` is a typed Array, Dictionary, String or other such value of
+  the inner class, which is set up after, GDNC read a value that was not
+  there yet. It is now empty, as in GDScript.
+- **Connecting signals on several threads at once no longer crashes the
+  game.** `some_signal.connect(func(): ...)` with a lambda that does not use
+  `self`, or with a static function, run by two threads at the same moment
+  could corrupt memory even when each thread had its own objects, as could
+  several threads connecting to one waiting coroutine.
+
+## 1.0.0-rc6.6 for Godot 4.8 (2026-12-22)
+
+### Fixed
+
+- **An array indexed by a loop's variable plus itself is checked again.**
+  In `for i in range(...)`, `array[i + i]` on a local `Array[int]`,
+  `Array[float]`, `Array[bool]` or `Array[Vector2i]` could read or write
+  past the array's end, giving wrong values or a crash, where GDScript
+  reports the index (since rc6.2).
+- **A loop over a variable that was never set no longer crashes the game.**
+  With `var items` given `[]`, text or an empty packed array only inside an
+  `if` that did not run, `for item in items:` now reports "Unable to
+  iterate on object of type 'Nil'" as GDScript does (since rc6.3).
+- **A typed variable that holds the wrong object no longer corrupts memory
+  in release builds.** After `var sprite: Sprite2D = other` with a node that
+  is no `Sprite2D`, which GDNC reports there and Godot's release builds let
+  pass, `sprite.offset` used the object as a `Sprite2D`, and could crash the
+  game. It now fails as an unknown property does; so does such an object as
+  a property's value (`sprite.texture = not_a_texture`), which sets null as
+  Godot does. Debug builds always stopped at the assignment.
+- **The call stack after an `await` is complete.** `get_stack()` and the
+  backtrace under an error now also list the finished function that
+  resumed the current one, with its line, as GDScript's do.
+- **A Windows game named as a system library Godot uses** (`hid.exe`,
+  `version.exe`) keeps the `libgdnc...` name for its library, so that
+  Windows cannot load it in the system one's place.
+- **Starting a game no longer reads memory past the end of an engine
+  object.** The start-up check that finds where Godot keeps reference
+  counts looked further than the object reaches. No crash from it is
+  known, but a system that guards memory strictly could stop the game.
+
 ## 1.0.0-rc6.5 for Godot 4.8 (2026-12-21)
 
 ### Changed

@@ -6,10 +6,6 @@
 
 namespace gdnc {
 
-// Safe mode (docs/exporting.md): the engine's memory beyond a Variant's own
-// type and simple value is left to the engine. Set before
-// check_variant_layout(), and never after.
-[[gnu::visibility("hidden")]] extern bool safe_mode;
 // Whether this engine's Variant has the layout these helpers assume. Then
 // finds what else can be read natively, or in safe mode leaves all of it off.
 bool check_variant_layout();
@@ -25,6 +21,15 @@ inline void construct_empty(godot::Variant &r_target, godot::Variant::Type p_typ
 	release(r_target);
 	GDExtensionCallError error;
 	godot::gdextension_interface::variant_construct(static_cast<GDExtensionVariantType>(p_type), r_target._native_ptr(), nullptr, 0, &error);
+}
+
+// After a failed read into the temporary `r_target`, which leaves it as it
+// was: the empty value of its type if nothing was put there yet, as the
+// interpreter starts its typed temporaries with, where ours start nil.
+[[gnu::cold]] inline void empty_if_unset(godot::Variant &r_target, godot::Variant::Type p_type) {
+	if (type_of(r_target) == godot::Variant::NIL) {
+		construct_empty(r_target, p_type);
+	}
 }
 
 // The String `r_target` holds, for an engine operator to write its result

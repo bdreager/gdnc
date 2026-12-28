@@ -305,7 +305,28 @@ static const CompiledClass *file_class(const char *p_path) {
 	return find_class(String::utf8(p_path).get_slice("::", 0));
 }
 
+// GDScript::_static_default_init() for the class and its inner classes, once:
+// a script's are all set before any static initialiser runs, so one that reads
+// another class's typed variable finds its type's empty value, which compiled
+// code counts on. Called by the thread initialising (static_init_owner).
+static void default_statics(const CompiledClass *p_compiled) {
+	if (p_compiled->statics_defaulted) {
+		return;
+	}
+	p_compiled->statics_defaulted = true;
+	if (p_compiled->info->static_default != nullptr) {
+		p_compiled->info->static_default();
+	}
+	for (const char *path : p_compiled->info->inner_classes) {
+		if (const CompiledClass *inner = find_class(String::utf8(path))) {
+			default_statics(inner);
+		}
+	}
+}
+
 static void run_static_init(const CompiledClass *p_compiled) {
+	const CompiledClass *file = file_class(p_compiled->info->path);
+	default_statics(file != nullptr ? file : p_compiled);
 	for (const char *dependency : p_compiled->info->dependencies) {
 		const CompiledClass *other = find_class(String::utf8(dependency));
 		// A script loading its dependencies, one of which depends on it back,
@@ -344,6 +365,9 @@ static void reset_statics(const CompiledClass *p_compiled) {
 	if (p_compiled->info->static_free != nullptr) {
 		p_compiled->info->static_free();
 		p_compiled->info->static_create();
+		if (p_compiled->info->static_default != nullptr) {
+			p_compiled->info->static_default();
+		}
 	}
 	for (const CompiledClass *inner : inner_classes_of(p_compiled)) {
 		reset_statics(inner);
@@ -374,7 +398,33 @@ bool already_loaded(const CompiledClass *p_compiled) {
 	return p_compiled->loaded;
 }
 
+// default_statics() by a thread that may not be the one initialising.
+static void default_statics_in_turn(const CompiledClass *p_compiled) {
+	const std::thread::id self = std::this_thread::get_id();
+	bool outermost;
+	{
+		std::unique_lock<std::mutex> lock(static_init_mutex);
+		static_init_done.wait(lock, [&] { return p_compiled->static_init_state == 2 || static_init_owner == std::thread::id() || static_init_owner == self; });
+		if (p_compiled->static_init_state != 0) {
+			return; // Set already.
+		}
+		outermost = static_init_owner != self;
+		static_init_owner = self;
+	}
+	default_statics(p_compiled);
+	if (outermost) {
+		{
+			std::lock_guard<std::mutex> lock(static_init_mutex);
+			static_init_owner = std::thread::id();
+		}
+		static_init_done.notify_all();
+	}
+}
+
 bool load_dependencies(const CompiledClass *p_compiled) {
+	// The script is compiled by now, its statics at their types' empty
+	// values: a dependency that refers back to it finds those.
+	default_statics_in_turn(p_compiled);
 	bool failed = false;
 	loading_dependencies.push_back(p_compiled);
 	for (const char *dependency : p_compiled->info->dependencies) {
@@ -409,9 +459,7 @@ static void skip_static_init(const CompiledClass *p_compiled) {
 		}
 		p_compiled->static_init_state = 2;
 	}
-	if (p_compiled->info->static_default != nullptr) {
-		p_compiled->info->static_default();
-	}
+	default_statics(p_compiled); // Not again: a dependency that loaded may have set some.
 	static_init_done.notify_all();
 	for (const CompiledClass *inner : inner_classes_of(p_compiled)) {
 		skip_static_init(inner);
@@ -488,6 +536,16 @@ bool fails_to_load_here(const CompiledClass *p_compiled, const String &p_path, L
 	return true;
 }
 
+// ClassInfo::load_folded of the class and its inner classes.
+static void load_folded(const CompiledClass *p_compiled) {
+	if (p_compiled->info->load_folded != nullptr) {
+		p_compiled->info->load_folded();
+	}
+	for (const CompiledClass *inner : inner_classes_of(p_compiled)) {
+		load_folded(inner);
+	}
+}
+
 void print_load_errors(const CompiledClass *p_compiled, bool p_preload) {
 	for (const char *entry : p_compiled->info->load_errors) {
 		if (entry[0] == 'P') {
@@ -506,6 +564,9 @@ void print_load_errors(const CompiledClass *p_compiled, bool p_preload) {
 #endif
 		const String text = String::utf8(entry + 1);
 		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, text.get_slice("\x1f", 0), text.get_slice("\x1f", 1), false, entry[0] == 'W' || entry[0] == 'w');
+	}
+	if (p_preload) {
+		load_folded(p_compiled);
 	}
 }
 

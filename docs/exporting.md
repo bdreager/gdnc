@@ -28,7 +28,9 @@ default; the others are below. With it on, the export:
    Godot's own GDExtension export then ships it, except on Windows and
    Linux, where GDNC ships it beside the game under the export file's name
    (`Game.exe` gets `Game.dll`, `Game.x86_64` gets `Game.x86_64.so`) with
-   a `.gdextension` naming that file. An export of the game data alone (a
+   a `.gdextension` naming that file. A Windows game named as a system
+   library Godot loads (`hid.exe`, `version.exe`) keeps the `libgdnc` name,
+   as Windows could load the game's DLL in that library's place. An export of the game data alone (a
    `.pck` or `.zip`) keeps the `libgdnc` name, as it ships no library. The addon's
    `.gdextension` names the editor's libraries only, as Godot's Asset
    Library requires of a download: when it names none for the export, the
@@ -167,8 +169,9 @@ shortcut, which says `(safe mode)` where that is why it is off.
 
 **Off in safe mode:** reading and writing the engine's own data for
 Arrays, Dictionaries, packed arrays, Strings and StringNames; counting
-references; reading an object's ID, its script instance, its extension and
-its bindings; and making empty values and call results without the engine.
+references; reading an object's ID, its engine class, its script instance,
+its extension and its bindings; and making empty values and call results
+without the engine.
 
 **Not covered**, as compiled code is built on it: what a Variant holds in
 its own bytes. That is its type, then a number, a vector, a color, an
@@ -308,10 +311,15 @@ gdnc --headless --path <project> --script <toolchain>/gdnc_cli.gd -- report --na
 
 Names built at run time (`call("on_" + event)`, `self[key]`, `key in self`,
 an animation track's path) and reflection over scripts (`get_method_list()`,
-`get_property_list()`, `inst_to_dict()`) cannot be followed. A project that
-has any keeps every name, and the export log and the report say where.
+`get_property_list()`, `inst_to_dict()`) cannot be followed. Nor can they
+where a script reaches such a method another way: `call("get", key)`,
+`names.map(get)`, or the name of a method that lists names anywhere in its
+text (`call("get_property_list")`). A project that has any keeps every name,
+and the export log and the report say where. A Callable given a written name
+at once, `node.set.bind("visible", false)`, is none of these.
 
-Three export options, under **GDNC**, all off by default:
+Three export options, under **GDNC**, all off by default, and shown only
+while Compile Scripts is on:
 
 | Option | Effect |
 | --- | --- |

@@ -124,13 +124,17 @@ PASS res://gdnc/builtin_variant_parameters.gd
 PASS res://gdnc/call_boundary.gd
 PASS res://gdnc/callable_values.gd
 PASS res://gdnc/cast_results.gd
+PASS res://gdnc/circular_load_order.gd
+PASS res://gdnc/circular_static_init.gd
 PASS res://gdnc/component_constructors.gd
 PASS res://gdnc/conditions.gd
 PASS res://gdnc/constant_identity.gd
 PASS res://gdnc/constant_nested_read_only.gd
+PASS res://gdnc/constant_resource_code.gd
 PASS res://gdnc/constructor_conversions.gd
 PASS res://gdnc/container_lifetimes.gd
 PASS res://gdnc/coroutine_buffer.gd
+PASS res://gdnc/coroutine_call_stack.gd
 PASS res://gdnc/coroutine_completed_order.gd
 PASS res://gdnc/coroutine_frame_values.gd
 PASS res://gdnc/coroutine_frames.gd
@@ -151,6 +155,7 @@ PASS res://gdnc/empty_constructors.gd
 PASS res://gdnc/empty_locals.gd
 PASS res://gdnc/engine_ptrcall.gd
 PASS res://gdnc/export_annotations.gd
+PASS res://gdnc/failed_read_after_temporary.gd
 PASS res://gdnc/failed_typed_conversion.gd
 PASS res://gdnc/float_maths_division.gd
 PASS res://gdnc/float_negative_zero_constant.gd
@@ -225,6 +230,7 @@ PASS res://gdnc/member_bypasses_hooks.gd
 PASS res://gdnc/member_leaf.gd
 PASS res://gdnc/member_lookups_kept.gd
 PASS res://gdnc/method_callable_initializer.gd
+PASS res://gdnc/missing_key_leftovers.gd
 PASS res://gdnc/mixed_dispatch.gd
 PASS res://gdnc/moved_temporaries.gd
 PASS res://gdnc/name_comparisons.gd
@@ -259,7 +265,9 @@ PASS res://gdnc/objects_by_pointer_freed.gd
 PASS res://gdnc/operator_place_types.gd
 PASS res://gdnc/operators_and_keywords.gd
 PASS res://gdnc/ordered_sum.gd
+PASS res://gdnc/output_and_random.gd
 PASS res://gdnc/overridden_calls.gd
+PASS res://gdnc/own_script_static.gd
 PASS res://gdnc/own_signal_emit.gd
 PASS res://gdnc/packed_arguments.gd
 PASS res://gdnc/packed_array_results.gd
@@ -324,6 +332,7 @@ PASS res://gdnc/shared_value_copies.gd
 PASS res://gdnc/signals.gd
 PASS res://gdnc/split_loops.gd
 PASS res://gdnc/static_builtin_methods.gd
+PASS res://gdnc/static_defaults.gd
 PASS res://gdnc/static_function_callables.gd
 PASS res://gdnc/static_init_threads_cycle.gd
 PASS res://gdnc/static_members.gd
@@ -343,6 +352,9 @@ PASS res://gdnc/super_engine_method.gd
 PASS res://gdnc/temporary_values.gd
 PASS res://gdnc/textual_constructors.gd
 PASS res://gdnc/threaded_load.gd
+PASS res://gdnc/threads_first_use.gd
+PASS res://gdnc/threads_shared_signals.gd
+PASS res://gdnc/threads_shared_values.gd
 PASS res://gdnc/trivial_assign.gd
 PASS res://gdnc/typed_array_scalar_reads.gd
 PASS res://gdnc/typed_array_scripts.gd
@@ -368,10 +380,13 @@ PASS res://gdnc/typed_local_initial_value.gd
 PASS res://gdnc/typed_loop_elements.gd
 PASS res://gdnc/typed_member_conversion.gd
 PASS res://gdnc/typed_object_values.gd
+PASS res://gdnc/typed_object_wrong_class.gd
+PASS res://gdnc/typed_object_wrong_class_calls.gd
 PASS res://gdnc/typed_packed_results.gd
 PASS res://gdnc/typed_script_containers.gd
 PASS res://gdnc/typed_sets_by_name.gd
 PASS res://gdnc/unary_operator_errors.gd
+PASS res://gdnc/unset_container_loops.gd
 PASS res://gdnc/untyped_arguments.gd
 PASS res://gdnc/untyped_array_for.gd
 PASS res://gdnc/untyped_array_index.gd
