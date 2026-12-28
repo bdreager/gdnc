@@ -2,19 +2,19 @@
 """Run GDNC's checks at one of two levels and summarise them.
 
 - quick: what a change to the compiler, the emitter or the runtime can
-  break, in about twelve minutes: the docs naming only the pinned Godot
+  break, in well under an hour: the docs naming only the pinned Godot
   release (godot_version --docs), the engine code GDNC mirrors, unchanged in
   the pinned Godot (mirror_check), the machine code of the runtime's inline
   fast paths (hotpath_check), the compiler build and its IR golden files
   (spike2), the C++ golden files (spike3), the conformance suite (Godot's
-  GDScript tests and tests/conformance/gdnc/) in debug and in release, the real projects' own
+  GDScript tests and tests/conformance/gdnc/) in debug and in release, and in release with safe mode off, the real projects' own
   test suites, interpreted and compiled, and the phase 3 project (exports
   through the plugin, Run Compiled, built-in scripts). Run before each merge.
 - full: every check: the quick ones, every phase's export checks (all
   targets, Linux in Docker, iOS), the debuggers, the feature tour and map,
-  the conformance suite with stripped names, in batches, and in debug and
+  the conformance suite with stripped names, with safe mode off, in batches, and in debug and
   release on Linux (x86-32, arm32, x86-64 and arm64, in Docker) and in the iOS simulator, in release in Chrome, the differential fuzzer's fixed
-  set of random scripts (here and on 32-bit Linux) and of groups of scripts that use each other and scripts that fail, the real projects' release
+  set of random scripts (here, with safe mode on and off, and on 32-bit Linux) and of groups of scripts that use each other and scripts that fail, the real projects' release
   exports played and timed, Godot's demo projects (in debug and in release), and every other project
   in ../gdnc-corpus compiled. Run once a batch of work is merged.
 
@@ -176,9 +176,12 @@ STEPS = [
     ("spike2", "quick", check("spike2_check")),
     ("spike3", "quick", check("spike3_check", "--skip-build")),
     ("conformance", "quick", check("conformance", "--verify")),
-    # What players get. After the debug run, whose results it reads. --verify
-    # here too: the fast paths only release builds have are proved nowhere else.
+    # What players get, unless their project turns safe mode off. After the
+    # debug run, whose results it reads.
     ("conformance_release", "quick", check("conformance", "--release", "--verify")),
+    # With safe mode off: the proofs behind most fast paths are only checked
+    # where the path is on, and some paths only release builds have.
+    ("conformance_release_fast", "quick", check("conformance", "--fast", "--release", "--verify")),
     ("testbed_monsters", "quick", testbed_steps("monsters")),
     ("testbed_battle-board", "quick", testbed_steps("battle-board")),
     ("phase3", "quick", check("phase3_check")),
@@ -192,12 +195,18 @@ STEPS = [
     ("linux", "full", check("linux_check")),
     ("feature_map", "full", check("feature_map")),
     ("conformance_strip", "full", check("conformance", "--strip-names")),
-    # The web's loops, run in batches: here, pausing every few passes.
-    ("conformance_batches", "full", check("conformance", "--release", "--verify", "--split-loops")),
+    ("conformance_fast", "full", check("conformance", "--fast", "--verify")),
+    # The web's loops, run in batches: here, pausing every few passes. Safe
+    # mode off, for its proofs; conformance_web_release has the default.
+    ("conformance_batches", "full", check("conformance", "--fast", "--release", "--verify", "--split-loops")),
     # The same random scripts every time: a new difference shows as a failure here.
     ("fuzz", "full", check("fuzz", "--seed", "1", "--count", "200")),
     ("fuzz_scripts", "full", check("fuzz", "--scripts", "--seed", "1", "--count", "60")),
     ("fuzz_failing", "full", check("fuzz", "--failing", "--seed", "1", "--count", "60")),
+    # Again with safe mode off, for the proofs behind the fast paths.
+    ("fuzz_fast", "full", check("fuzz", "--fast", "--seed", "1", "--count", "200")),
+    ("fuzz_scripts_fast", "full", check("fuzz", "--fast", "--scripts", "--seed", "1", "--count", "60")),
+    ("fuzz_failing_fast", "full", check("fuzz", "--fast", "--failing", "--seed", "1", "--count", "60")),
     ("fuzz-x86_32", "full", check("fuzz", "--seed", "1", "--count", "200", "--target", "linux-x86_32")),
     # 32-bit engines: arm32's float maths (the inline set). In safe mode, as every step that chooses no mode: their
     # own layouts (the native paths' probes) take conformance.py --fast --target (docs/UPGRADING.md, step 8).

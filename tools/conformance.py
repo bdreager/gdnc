@@ -60,7 +60,8 @@ The compiled runs are in the mode a game starts in when nothing chooses one,
 safe mode (docs/exporting.md), and the run fails if the game reports another,
 or a native path that is on. With --fast they run with safe mode off, which
 must compute the same answers: the results are compared with the same
-baseline, and the run fails if any native path is off. --safe chooses safe
+baseline, and the run fails if any native path is off. --verify proves most
+fast paths only with --fast: in safe mode they do not run. --safe chooses safe
 mode itself, whatever the default. The tests of choosing a mode
 (SAFE_MODE_RUNS) run in the one they test all the same, so they count in the
 total but not as the run's mode's; the last line names them. Both options

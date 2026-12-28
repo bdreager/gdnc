@@ -37,7 +37,8 @@ classes, freed ones and null (trust_function()), which a release build goes
 on with. Classes extend each other, overriding methods, calling super,
 with default and rest arguments, accessors and constants; 3D and 2D maths
 works on typed and untyped values; and threads run both at once. The library
-checks the compiler's proofs as it runs (test_targets.py, verify). A new
+checks the compiler's proofs as it runs (test_targets.py, verify), those
+behind the engine's memory read natively only with --fast. A new
 optimisation adds the code it takes here.
 
 With --scripts each test is a group of scripts that use each other
