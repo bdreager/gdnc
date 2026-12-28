@@ -300,6 +300,9 @@ def prepare(work, kinds):
     shutil.copytree(PROJECT, work, ignore=shutil.ignore_patterns(".godot", "*.dylib", "*.dSYM", "*.so", "*.dll", "*.wasm", "export_presets.cfg"))
     text, names = presets(kinds)
     (work / "export_presets.cfg").write_text(text)
+    # Safe mode (docs/exporting.md) off, as bench.py has it: a page has no GDNC_SAFE_MODE to read.
+    with (work / "project.godot").open("a") as settings:
+        settings.write("\n[gdnc]\n\nsafe_mode=false\n")
     import_project(work)
     emit(work, WORK / "emit")
     if "whole" in kinds:
