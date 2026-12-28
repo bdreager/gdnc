@@ -474,9 +474,10 @@ const godot::Variant *intern_compiled_script(const ClassInfo *p_info);
 void intern_loaded_script(const ClassInfo *p_info, const godot::Variant &p_script);
 
 // The GDNCScript of the `.gdc` file an export remaps the script to, made on
-// first use, without its class, and kept until release_scripts().
+// first use and kept until release_scripts(); given its class once
+// `p_loaded`, that the script itself loaded. Any thread may call it.
 // GDScriptCache keeps the one script of every path it was asked for too.
-godot::Variant gdc_script(const CompiledClass *p_compiled);
+godot::Variant gdc_script(const CompiledClass *p_compiled, bool p_loaded);
 
 // Releases the scripts intern_compiled_script() and gdc_script() created.
 // Call at the start of deinitialisation, while the script language still

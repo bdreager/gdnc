@@ -168,10 +168,8 @@ Variant GDNCLoader::_load(const String &p_path, const String &p_original_path, b
 			// thread waits in the engine's load until it is initialised.
 			const Variant *interned = gdnc::loading_here(source_class) ? source_class->info->interned_script.load(std::memory_order_acquire) : nullptr;
 			const Ref<GDNCScript> loaded = interned != nullptr ? *interned : Variant(ResourceLoader::get_singleton()->load(source));
-			Ref<GDNCScript> script = gdnc::gdc_script(source_class);
-			if (loaded.is_valid() && script->get_compiled_class() != loaded->get_compiled_class()) { // Without a class if it failed to load.
-				script->set_compiled_class(loaded->get_compiled_class());
-			}
+			// Without a class if it failed to load.
+			Ref<GDNCScript> script = gdnc::gdc_script(source_class, loaded.is_valid() && loaded->get_compiled_class() != nullptr);
 			script->take_over_path(path); // As GDScriptCache::get_full_script().
 			return script;
 		}

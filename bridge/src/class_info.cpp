@@ -606,14 +606,19 @@ void intern_loaded_script(const ClassInfo *p_info, const Variant &p_script) {
 	}
 }
 
-Variant gdc_script(const CompiledClass *p_compiled) {
+Variant gdc_script(const CompiledClass *p_compiled, bool p_loaded) {
 	std::lock_guard<std::mutex> lock(compiled_scripts_mutex);
-	if (p_compiled->gdc_script.get_type() == Variant::NIL) {
-		Ref<GDNCScript> script;
+	Ref<GDNCScript> script = p_compiled->gdc_script;
+	if (script.is_null()) {
 		script.instantiate();
 		p_compiled->gdc_script = script;
 	}
-	return p_compiled->gdc_script;
+	// Once, under the lock: setting it again frees what the first set, which
+	// another thread may be using.
+	if (p_loaded && script->get_compiled_class() == nullptr) {
+		script->set_compiled_class(p_compiled);
+	}
+	return script;
 }
 
 void release_scripts() {
