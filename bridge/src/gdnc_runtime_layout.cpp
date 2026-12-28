@@ -468,6 +468,7 @@ static void destroy_through_engine() {
 }
 
 bool safe_mode = false;
+bool class_tests_native = false;
 
 bool check_variant_layout() {
 	// An int and a float, read back through the engine's own accessors.
@@ -496,6 +497,7 @@ bool check_variant_layout() {
 		destroy_through_engine();
 		return true;
 	}
+	class_tests_native = true; // Nothing to find: an object starts with its vtable pointer.
 	find_refcount_offset();
 	find_object_id_offset();
 	check_container_refcounts();

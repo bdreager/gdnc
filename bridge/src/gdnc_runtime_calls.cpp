@@ -274,7 +274,7 @@ static bool no_extension_accessors(const char *p_class) {
 	return true;
 }
 
-bool test_class(ObjectClass &p_cache, const char *p_class, GDExtensionObjectPtr p_object) {
+bool test_class(ObjectClass &p_cache, const char *p_class, GDExtensionObjectPtr p_object, const void *p_vtable) {
 	void *tag = p_cache.tag.load(std::memory_order_relaxed);
 	if (tag == nullptr) {
 		const StringName name(p_class);
@@ -284,11 +284,7 @@ bool test_class(ObjectClass &p_cache, const char *p_class, GDExtensionObjectPtr 
 	if (tag == nullptr || gdextension_interface::object_cast_to(p_object, tag) == nullptr) {
 		return false;
 	}
-	if (!safe_mode) {
-		const void *vtable;
-		std::memcpy(&vtable, p_object, sizeof(vtable));
-		p_cache.passed.store(vtable, std::memory_order_relaxed);
-	}
+	p_cache.passed.store(p_vtable, std::memory_order_relaxed);
 	return true;
 }
 

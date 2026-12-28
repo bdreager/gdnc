@@ -6,6 +6,10 @@
 
 namespace gdnc {
 
+// Safe mode (docs/exporting.md): the engine's memory beyond a Variant's own
+// type and simple value is left to the engine. Set before
+// check_variant_layout(), and never after.
+[[gnu::visibility("hidden")]] extern bool safe_mode;
 // Whether this engine's Variant has the layout these helpers assume. Then
 // finds what else can be read natively, or in safe mode leaves all of it off.
 bool check_variant_layout();

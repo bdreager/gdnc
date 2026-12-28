@@ -149,6 +149,7 @@ void initialize_gdnc_module(ModuleInitializationLevel p_level) {
 	};
 	UtilityFunctions::print_verbose(gdnc::refcount_offset >= 0 ? vformat("GDNC: native reference counting (RefCounted::refcount at %d)", gdnc::refcount_offset) : off("GDNC: native reference counting off", "refcount not found"));
 	UtilityFunctions::print_verbose(gdnc::object_id_offset >= 0 ? vformat("GDNC: native object IDs (Object::_instance_id at %d)", gdnc::object_id_offset) : off("GDNC: native object IDs off", "ID not found"));
+	UtilityFunctions::print_verbose(gdnc::class_tests_native ? "GDNC: native engine class tests (by an object's vtable pointer)" : off("GDNC: native engine class tests off", "not turned on"));
 	UtilityFunctions::print_verbose(gdnc::container_refcount_native ? "GDNC: native reference counting of Arrays and Dictionaries" : off("GDNC: native reference counting of Arrays and Dictionaries off", "layout not as expected"));
 	UtilityFunctions::print_verbose(gdnc::name_refcount_native ? "GDNC: native reference counting of StringNames and NodePaths" : off("GDNC: native reference counting of StringNames and NodePaths off", "layout not as expected"));
 	UtilityFunctions::print_verbose(gdnc::packed_refcount_offset >= 0 ? vformat("GDNC: native reference counting of packed arrays (count at %d)", gdnc::packed_refcount_offset) : off("GDNC: native reference counting of packed arrays off", "count not found"));

@@ -690,6 +690,8 @@ def start_up_problem(stdout, mode, safe):
         return "the bridge did not activate in a compiled run"
     if mode is not None and f"GDNC: safe mode: {mode}" not in lines:
         return f"safe mode is not \"{mode}\": " + next((line for line in lines if line.startswith("GDNC: safe mode: ")), "no line names it")
+    if not any("engine class tests" in line for line in lines):
+        return "the engine class tests did not report themselves"
     off = [line for line in lines if " off (" in line or "through the engine (" in line]
     if not safe:
         return "native paths fell back to the engine (see docs/UPGRADING.md, \"Engine memory read natively\")\n" + "\n".join(off) if off else None
@@ -869,16 +871,19 @@ def self_test():
     assert set(set_aside_on("windows-x86_32")) == set(set_aside_on("android-arm64")) == set(GODOT_CRASHES) and not set_aside_on("host")
     assert BYTES_HASH.sub("", "a\n9066100 bytes, sha256 811f69c7\nNaN-blind sha256 99\n") == "a\nNaN-blind sha256 99\n"
     # start_up_problem(): lines as the runtime prints them.
-    natives = "GDNC: bridge active\nGDNC: safe mode: off, from default\nGDNC: native object IDs (Object::_instance_id at 16)\nGDNC: Arrays read natively\nGDNC: String methods by pointer (substr(), chr())\nGDNC: native script instance lookup (Object::script_instance at 104)\n"
-    engine = "GDNC: bridge active\nGDNC: safe mode: on, from environment\nGDNC: native object IDs off (safe mode)\nGDNC: Arrays read through the engine (safe mode)\nGDNC: String methods by pointer (substr(), chr())\nGDNC: native script instance lookup off (safe mode)\n"
+    natives = "GDNC: bridge active\nGDNC: safe mode: off, from default\nGDNC: native object IDs (Object::_instance_id at 16)\nGDNC: native engine class tests (by an object's vtable pointer)\nGDNC: Arrays read natively\nGDNC: String methods by pointer (substr(), chr())\nGDNC: native script instance lookup (Object::script_instance at 104)\n"
+    engine = "GDNC: bridge active\nGDNC: safe mode: on, from environment\nGDNC: native object IDs off (safe mode)\nGDNC: native engine class tests off (safe mode)\nGDNC: Arrays read through the engine (safe mode)\nGDNC: String methods by pointer (substr(), chr())\nGDNC: native script instance lookup off (safe mode)\n"
     assert start_up_problem(natives, None, False) is None and start_up_problem(natives, "off, from default", False) is None
     assert start_up_problem(engine, "on, from environment", True) is None
     assert "is not \"on, from default\"" in start_up_problem(engine, "on, from default", True)
     assert "Arrays read through" in start_up_problem(engine, None, False)
     assert "is not \"on, from environment\"" in start_up_problem(natives, "on, from environment", True)
-    for line in ("GDNC: Arrays read natively", "GDNC: native object IDs (Object::_instance_id at 16)", "GDNC: native object IDs off (ID not found)"):
+    for line in ("GDNC: Arrays read natively", "GDNC: native object IDs (Object::_instance_id at 16)", "GDNC: native object IDs off (ID not found)", "GDNC: native engine class tests (by an object's vtable pointer)"):
         assert line in start_up_problem(engine + line + "\n", None, True), line
     assert "lookup" in start_up_problem(engine.replace("GDNC: native script instance lookup off (safe mode)\n", ""), None, True)
+    for started, safe in ((natives, False), (engine, True)):
+        silent = "\n".join(line for line in started.splitlines() if "engine class tests" not in line)
+        assert "class tests did not report" in start_up_problem(silent, None, safe)
     assert "did not activate" in start_up_problem("GDNC: bridge inactive\n", None, False)
     missing = utility_coverage()
     assert not missing, f"new GDScript utility functions to port to bridge/src/gdnc_utility.cpp: {missing}"

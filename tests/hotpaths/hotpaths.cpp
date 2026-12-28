@@ -86,6 +86,9 @@ HOT bool hot_packed_loop_try_set(const gdnc::PackedLoop<PackedInt32Array> &p_loo
 HOT bool hot_ptrcall(gdnc::MethodBindCache &p_cache, const Variant &p_base, double &r_value) {
 	return gdnc::ptrcall_method_bind(p_cache, p_base, nullptr, &r_value);
 }
+// The class of an engine object, tested before a pointer call uses it. The
+// object is read only where class_tests_native is set, which no test's output shows.
+HOT bool hot_is_of_class(gdnc::ObjectClass &p_cache, const char *p_class, GDExtensionObjectPtr p_object) { return gdnc::is_of_class(p_cache, p_class, p_object); }
 HOT bool hot_compare_literal(const Variant &p_value, const Variant &p_literal, Variant &r_result, std::atomic<uint32_t> &r_place) {
 	return gdnc::compare_string_literal(Variant::OP_EQUAL, p_value, p_literal, r_result, r_place);
 }
